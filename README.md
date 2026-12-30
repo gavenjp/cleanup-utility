@@ -84,6 +84,9 @@ powershell -File make-icon.ps1 -OutIco app.ico -PreviewPng logo.png
 - Saved scans that load instantly, refreshed in the background from the NTFS change journal
 - More junk rules: Steam, Epic, Adobe, Office, Teams (new), Windows Store app caches
 
+## Contributing
+This project doesn't accept code contributions, but bug reports and suggestions are welcome in [Issues](https://github.com/gavenjp/cleanup-utility/issues).
+
 ## License
 Copyright (C) 2026 Gaven Padgett
 
