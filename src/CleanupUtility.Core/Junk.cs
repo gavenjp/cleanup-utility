@@ -1,0 +1,214 @@
+using System.IO.Enumeration;
+using System.Runtime.InteropServices;
+
+namespace CleanupUtility.Core;
+
+public enum JunkKind { Folder, RecycleBin }
+
+/// <summary>
+/// A place that only holds files apps and Windows rebuild on their own. Patterns use
+/// environment variables, and * in a folder name matches any one folder.
+/// </summary>
+public sealed record JunkRule(
+    string Id, string Name, string Category, string Description, string[] Patterns,
+    bool NeedsAdmin = false, int MinAgeHours = 24, string? FileGlob = null, JunkKind Kind = JunkKind.Folder);
+
+public sealed class JunkFinding
+{
+    public required JunkRule Rule { get; init; }
+    public List<string> Roots { get; } = new();
+    public long Bytes { get; internal set; }
+    public long Files { get; internal set; }
+    /// <summary>Files changed within the rule's minimum age, left alone because something may be using them.</summary>
+    public long SkippedRecentFiles { get; internal set; }
+    public long SkippedRecentBytes { get; internal set; }
+    /// <summary>At least one folder could not be read without administrator rights.</summary>
+    public bool NeedsElevation { get; internal set; }
+}
+
+public static class JunkCatalog
+{
+    private const string Chromium = @"%LOCALAPPDATA%\{0}\User Data\*\{1}";
+
+    private static string[] ChromiumCaches(string vendorPath) => new[]
+    {
+        string.Format(Chromium, vendorPath, "Cache"),
+        string.Format(Chromium, vendorPath, "Code Cache"),
+        string.Format(Chromium, vendorPath, "GPUCache"),
+    };
+
+    public static readonly IReadOnlyList<JunkRule> Rules = new JunkRule[]
+    {
+        new("recycle-bin", "Recycle Bin", "System", "Files you already deleted.",
+            Array.Empty<string>(), MinAgeHours: 0, Kind: JunkKind.RecycleBin),
+        new("user-temp", "Your temp folder", "System", "Scratch files apps leave behind.",
+            new[] { "%TEMP%" }),
+        new("windows-temp", "Windows temp folder", "System", "Scratch files from Windows and installers.",
+            new[] { @"%SystemRoot%\Temp" }, NeedsAdmin: true),
+        new("wu-download", "Windows Update downloads", "System", "Update packages that are already installed.",
+            new[] { @"%SystemRoot%\SoftwareDistribution\Download" }, NeedsAdmin: true, MinAgeHours: 72),
+        new("delivery-opt", "Delivery Optimization cache", "System", "Update pieces shared with other PCs.",
+            new[] { @"%SystemRoot%\ServiceProfiles\NetworkService\AppData\Local\Microsoft\Windows\DeliveryOptimization\Cache" },
+            NeedsAdmin: true),
+        new("crash-dumps", "Crash dumps and error reports", "System", "Memory dumps and reports from crashed apps.",
+            new[]
+            {
+                @"%LOCALAPPDATA%\CrashDumps", @"%LOCALAPPDATA%\Microsoft\Windows\WER",
+                @"%ProgramData%\Microsoft\Windows\WER\ReportArchive", @"%ProgramData%\Microsoft\Windows\WER\ReportQueue",
+                @"%SystemRoot%\Minidump",
+            }),
+        new("thumb-cache", "Thumbnail cache", "System", "Picture previews Explorer redraws when needed.",
+            new[] { @"%LOCALAPPDATA%\Microsoft\Windows\Explorer" }, FileGlob: "thumbcache_*.db"),
+        new("shader-cache", "Graphics shader caches", "Graphics", "Compiled shaders games and the GPU driver rebuild.",
+            new[]
+            {
+                @"%LOCALAPPDATA%\D3DSCache", @"%LOCALAPPDATA%\NVIDIA\DXCache", @"%LOCALAPPDATA%\NVIDIA\GLCache",
+                @"%LOCALAPPDATA%\AMD\DxCache", @"%LOCALAPPDATA%\AMD\DxcCache", @"%LOCALAPPDATA%\AMD\GLCache",
+                @"%LOCALAPPDATA%\Intel\ShaderCache", @"%USERPROFILE%\AppData\LocalLow\Intel\ShaderCache",
+            }),
+        new("chrome-cache", "Chrome cache", "Browsers", "Saved copies of web pages and scripts.",
+            ChromiumCaches(@"Google\Chrome")),
+        new("edge-cache", "Edge cache", "Browsers", "Saved copies of web pages and scripts.",
+            ChromiumCaches(@"Microsoft\Edge")),
+        new("brave-cache", "Brave cache", "Browsers", "Saved copies of web pages and scripts.",
+            ChromiumCaches(@"BraveSoftware\Brave-Browser")),
+        new("firefox-cache", "Firefox cache", "Browsers", "Saved copies of web pages and scripts.",
+            new[] { @"%LOCALAPPDATA%\Mozilla\Firefox\Profiles\*\cache2" }),
+        new("app-caches", "App caches (VS Code, Discord, Slack, Teams)", "Apps", "Web caches inside desktop apps.",
+            new[]
+            {
+                @"%APPDATA%\Code\Cache", @"%APPDATA%\Code\CachedData", @"%APPDATA%\Code\Code Cache",
+                @"%APPDATA%\discord\Cache", @"%APPDATA%\discord\Code Cache",
+                @"%APPDATA%\Slack\Cache", @"%APPDATA%\Slack\Code Cache",
+                @"%APPDATA%\Microsoft\Teams\Cache", @"%APPDATA%\Microsoft\Teams\Code Cache",
+            }),
+        new("dev-caches", "Developer package caches", "Developer", "Downloaded packages npm, pip, NuGet and Gradle fetch again.",
+            new[]
+            {
+                @"%LOCALAPPDATA%\npm-cache", @"%APPDATA%\npm-cache", @"%LOCALAPPDATA%\pip\Cache",
+                @"%LOCALAPPDATA%\NuGet\v3-cache", @"%LOCALAPPDATA%\NuGet\plugins-cache",
+                @"%LOCALAPPDATA%\Yarn\Cache", @"%LOCALAPPDATA%\pnpm-cache", @"%USERPROFILE%\.gradle\caches",
+            }),
+    };
+}
+
+public static class JunkScanner
+{
+    public static List<JunkFinding> Evaluate(IEnumerable<JunkRule> rules, CancellationToken ct)
+    {
+        var seen = new List<string>();
+        var list = new List<JunkFinding>();
+        var now = DateTime.UtcNow;
+
+        foreach (var rule in rules)
+        {
+            ct.ThrowIfCancellationRequested();
+            var finding = new JunkFinding { Rule = rule };
+
+            if (rule.Kind == JunkKind.RecycleBin)
+            {
+                var (bytes, items) = RecycleBin.Query();
+                finding.Bytes = bytes;
+                finding.Files = items;
+                list.Add(finding);
+                continue;
+            }
+
+            var cutoff = now.AddHours(-rule.MinAgeHours);
+            var roots = rule.Patterns.SelectMany(PathPattern.Expand)
+                .Select(KnownLocations.Norm)
+                .Distinct(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var root in roots)
+            {
+                if (seen.Any(s => KnownLocations.IsUnder(root, s))) continue;
+                seen.Add(root);
+                if (!CanList(root)) { finding.NeedsElevation = true; continue; }
+                finding.Roots.Add(root);
+
+                var opts = new EnumerationOptions
+                {
+                    RecurseSubdirectories = rule.FileGlob == null,
+                    IgnoreInaccessible = true,
+                    AttributesToSkip = FileAttributes.ReparsePoint,
+                };
+                var glob = rule.FileGlob;
+                var files = new FileSystemEnumerable<(long Len, DateTime Written)>(
+                    root, (ref FileSystemEntry e) => (e.Length, e.LastWriteTimeUtc.UtcDateTime), opts)
+                {
+                    ShouldIncludePredicate = (ref FileSystemEntry e) =>
+                        !e.IsDirectory && (glob == null || FileSystemName.MatchesSimpleExpression(glob, e.FileName)),
+                };
+
+                foreach (var (len, written) in files)
+                {
+                    if (written > cutoff) { finding.SkippedRecentFiles++; finding.SkippedRecentBytes += len; }
+                    else { finding.Files++; finding.Bytes += len; }
+                }
+            }
+
+            if (finding.Roots.Count > 0 || finding.NeedsElevation) list.Add(finding);
+        }
+
+        return list;
+    }
+
+    private static bool CanList(string dir)
+    {
+        try
+        {
+            using var e = Directory.EnumerateFileSystemEntries(dir).GetEnumerator();
+            e.MoveNext();
+            return true;
+        }
+        catch (UnauthorizedAccessException) { return false; }
+        catch (IOException) { return false; }
+    }
+}
+
+/// <summary>Expands rule patterns like %LOCALAPPDATA%\Google\Chrome\User Data\*\Cache.</summary>
+public static class PathPattern
+{
+    public static IEnumerable<string> Expand(string pattern)
+    {
+        var parts = Environment.ExpandEnvironmentVariables(pattern).Split('\\', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 0 || parts[0].Contains('%')) return Array.Empty<string>();
+
+        IEnumerable<string> current = new[] { parts[0] + "\\" };
+        for (int i = 1; i < parts.Length; i++)
+        {
+            var seg = parts[i];
+            current = seg.Contains('*')
+                ? current.SelectMany(d => SafeDirs(d, seg)).ToList()
+                : current.Select(d => Path.Join(d, seg)).ToList();
+        }
+        return current.Where(Directory.Exists);
+    }
+
+    private static IEnumerable<string> SafeDirs(string dir, string pattern)
+    {
+        try { return Directory.Exists(dir) ? Directory.GetDirectories(dir, pattern) : Array.Empty<string>(); }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException) { return Array.Empty<string>(); }
+    }
+}
+
+public static class RecycleBin
+{
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SHQUERYRBINFO
+    {
+        public int cbSize;
+        public long i64Size;
+        public long i64NumItems;
+    }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    private static extern int SHQueryRecycleBin(string? rootPath, ref SHQUERYRBINFO info);
+
+    /// <summary>Total bytes and item count across every drive's Recycle Bin.</summary>
+    public static (long Bytes, long Items) Query()
+    {
+        var info = new SHQUERYRBINFO { cbSize = Marshal.SizeOf<SHQUERYRBINFO>() };
+        return SHQueryRecycleBin(null, ref info) == 0 ? (info.i64Size, info.i64NumItems) : (0, 0);
+    }
+}

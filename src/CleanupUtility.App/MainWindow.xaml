@@ -1,0 +1,248 @@
+<Window x:Class="CleanupUtility.App.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:CleanupUtility.App"
+        Title="Cleanup Utility" Width="1200" Height="760" MinWidth="900" MinHeight="560"
+        Background="{StaticResource Bg}" WindowStartupLocation="CenterScreen"
+        FontFamily="Segoe UI" FontSize="13">
+  <Grid>
+    <Grid.ColumnDefinitions>
+      <ColumnDefinition Width="210"/>
+      <ColumnDefinition Width="*"/>
+    </Grid.ColumnDefinitions>
+
+    <!-- Navigation -->
+    <DockPanel Background="{StaticResource Panel}">
+      <StackPanel DockPanel.Dock="Top" Margin="0,18,0,0">
+        <TextBlock Text="Cleanup Utility" FontSize="17" FontWeight="SemiBold" Margin="22,0,0,2"/>
+        <TextBlock x:Name="VersionText" Style="{StaticResource SubText}" Margin="22,0,0,18" FontSize="11"/>
+        <RadioButton x:Name="NavOverview" Style="{StaticResource Nav}" Content="Overview" IsChecked="True" Checked="Nav_Checked"/>
+        <RadioButton x:Name="NavExplorer" Style="{StaticResource Nav}" Content="Space Explorer" Checked="Nav_Checked"/>
+        <RadioButton x:Name="NavJunk" Style="{StaticResource Nav}" Content="Junk" Checked="Nav_Checked"/>
+        <RadioButton x:Name="NavRecs" Style="{StaticResource Nav}" Content="Recommendations" Checked="Nav_Checked"/>
+        <RadioButton x:Name="NavSnapshots" Style="{StaticResource Nav}" Content="Snapshots" Checked="Nav_Checked"/>
+      </StackPanel>
+      <StackPanel DockPanel.Dock="Bottom" VerticalAlignment="Bottom" Margin="18">
+        <TextBlock x:Name="AdminText" Style="{StaticResource SubText}" FontSize="11" Margin="0,0,0,8"/>
+        <Button x:Name="AdminButton" Content="Restart as administrator" Click="Admin_Click"/>
+      </StackPanel>
+    </DockPanel>
+
+    <Grid Grid.Column="1" Margin="22,18,22,18">
+      <Grid.RowDefinitions>
+        <RowDefinition Height="Auto"/>
+        <RowDefinition Height="*"/>
+      </Grid.RowDefinitions>
+
+      <!-- Scan bar -->
+      <Border Style="{StaticResource Card}" Margin="0,0,0,14" Padding="12">
+        <DockPanel LastChildFill="True">
+          <ComboBox x:Name="DriveBox" Width="190" DockPanel.Dock="Left" VerticalContentAlignment="Center"/>
+          <Button x:Name="ScanButton" Content="Scan" Style="{StaticResource PrimaryButton}" Margin="10,0,0,0"
+                  DockPanel.Dock="Left" Click="Scan_Click" MinWidth="90"/>
+          <Button x:Name="CancelButton" Content="Cancel" Margin="8,0,0,0" DockPanel.Dock="Left"
+                  Click="Cancel_Click" IsEnabled="False"/>
+          <StackPanel VerticalAlignment="Center" Margin="14,0,0,0">
+            <TextBlock x:Name="StatusText" Text="Pick a drive and press Scan. Scanning only reads; nothing is changed."
+                       Style="{StaticResource SubText}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
+            <ProgressBar x:Name="Busy" Height="3" Margin="0,6,0,0" IsIndeterminate="True" Visibility="Collapsed"
+                         Foreground="{StaticResource Accent}" Background="Transparent" BorderThickness="0"/>
+          </StackPanel>
+        </DockPanel>
+      </Border>
+
+      <Grid Grid.Row="1">
+        <!-- Overview -->
+        <ScrollViewer x:Name="PageOverview" VerticalScrollBarVisibility="Auto">
+          <StackPanel>
+            <WrapPanel>
+              <Border Style="{StaticResource Card}" Width="280">
+                <StackPanel>
+                  <TextBlock Text="Drive" Style="{StaticResource SubText}"/>
+                  <TextBlock x:Name="DriveFreeText" Text="–" FontSize="22" FontWeight="SemiBold" Margin="0,4"/>
+                  <ProgressBar x:Name="DriveBar" Height="8" Maximum="100" Foreground="{StaticResource Accent}"
+                               Background="{StaticResource Panel2}" BorderThickness="0"/>
+                  <TextBlock x:Name="DriveUsedText" Style="{StaticResource SubText}" Margin="0,6,0,0"/>
+                </StackPanel>
+              </Border>
+              <Border Style="{StaticResource Card}" Width="280">
+                <StackPanel>
+                  <TextBlock Text="Junk you can clear" Style="{StaticResource SubText}"/>
+                  <TextBlock x:Name="JunkTotalText" Text="–" FontSize="22" FontWeight="SemiBold" Margin="0,4"
+                             Foreground="{StaticResource Good}"/>
+                  <TextBlock Text="Caches and temp files that apps rebuild by themselves."
+                             Style="{StaticResource SubText}"/>
+                </StackPanel>
+              </Border>
+              <Border Style="{StaticResource Card}" Width="280">
+                <StackPanel>
+                  <TextBlock Text="Recommended for review" Style="{StaticResource SubText}"/>
+                  <TextBlock x:Name="RecTotalText" Text="–" FontSize="22" FontWeight="SemiBold" Margin="0,4"
+                             Foreground="{StaticResource Warn}"/>
+                  <TextBlock x:Name="RecSubText" Text="Old installers, duplicates and stale build folders."
+                             Style="{StaticResource SubText}"/>
+                </StackPanel>
+              </Border>
+            </WrapPanel>
+
+            <Border Style="{StaticResource Card}">
+              <StackPanel>
+                <TextBlock Text="Last scan" Style="{StaticResource SubText}"/>
+                <TextBlock x:Name="ScanSummaryText" Text="No scan yet." TextWrapping="Wrap" Margin="0,4,0,0"/>
+              </StackPanel>
+            </Border>
+
+            <TextBlock Text="Windows tips" Style="{StaticResource H1}" FontSize="15" Margin="0,6,0,8"/>
+            <ItemsControl x:Name="TipsList">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate DataType="{x:Type local:TipVm}">
+                  <Border Style="{StaticResource Card}">
+                    <DockPanel>
+                      <TextBlock DockPanel.Dock="Right" Text="{Binding SizeText}" FontWeight="SemiBold"
+                                 Foreground="{StaticResource Warn}" VerticalAlignment="Center"/>
+                      <StackPanel>
+                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold"/>
+                        <TextBlock Text="{Binding Detail}" Style="{StaticResource SubText}"/>
+                      </StackPanel>
+                    </DockPanel>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock x:Name="NoTipsText" Text="Nothing to point out yet." Style="{StaticResource SubText}"/>
+          </StackPanel>
+        </ScrollViewer>
+
+        <!-- Space Explorer -->
+        <DockPanel x:Name="PageExplorer" Visibility="Collapsed">
+          <StackPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+            <TextBlock Text="Space Explorer" Style="{StaticResource H1}"/>
+            <TextBlock Text="Folders sorted by size. Double-click a folder to open it in File Explorer."
+                       Style="{StaticResource SubText}"/>
+          </StackPanel>
+          <TreeView x:Name="Tree" MouseDoubleClick="Tree_DoubleClick">
+            <TreeView.ItemContainerStyle>
+              <Style TargetType="TreeViewItem">
+                <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}"/>
+                <Setter Property="Foreground" Value="{StaticResource Text}"/>
+                <Setter Property="Padding" Value="2,3"/>
+              </Style>
+            </TreeView.ItemContainerStyle>
+            <TreeView.ItemTemplate>
+              <HierarchicalDataTemplate DataType="{x:Type local:DirVm}" ItemsSource="{Binding Children}">
+                <StackPanel Orientation="Horizontal">
+                  <Border Width="72" Height="8" Background="{StaticResource Panel2}" CornerRadius="2"
+                          VerticalAlignment="Center">
+                    <Border Width="{Binding BarWidth}" HorizontalAlignment="Left" Background="{StaticResource Accent}"
+                            CornerRadius="2"/>
+                  </Border>
+                  <TextBlock Text="{Binding SizeText}" Width="78" TextAlignment="Right" Margin="8,0"/>
+                  <TextBlock Text="{Binding PercentText}" Width="48" TextAlignment="Right"
+                             Foreground="{StaticResource Sub}" Margin="0,0,12,0"/>
+                  <TextBlock Text="{Binding Name}"/>
+                  <TextBlock Text="{Binding FilesText}" Foreground="{StaticResource Sub}" Margin="12,0,0,0"/>
+                </StackPanel>
+              </HierarchicalDataTemplate>
+            </TreeView.ItemTemplate>
+            <TreeView.ContextMenu>
+              <ContextMenu>
+                <MenuItem Header="Open in File Explorer" Click="TreeOpen_Click"/>
+              </ContextMenu>
+            </TreeView.ContextMenu>
+          </TreeView>
+        </DockPanel>
+
+        <!-- Junk -->
+        <DockPanel x:Name="PageJunk" Visibility="Collapsed">
+          <StackPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+            <TextBlock Text="Junk" Style="{StaticResource H1}"/>
+            <TextBlock Style="{StaticResource SubText}"
+                       Text="Caches and temp files across the whole PC. Apps and Windows recreate these on their own. Files changed in the last day are always left alone."/>
+          </StackPanel>
+          <DockPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
+            <Button x:Name="CleanJunkButton" DockPanel.Dock="Right" Content="Clean selected"
+                    Style="{StaticResource PrimaryButton}" IsEnabled="False"
+                    ToolTip="Cleaning is turned off in this preview build."/>
+            <TextBlock x:Name="JunkSelectedText" VerticalAlignment="Center" Style="{StaticResource SubText}"/>
+          </DockPanel>
+          <DataGrid x:Name="JunkGrid">
+            <DataGrid.Columns>
+              <DataGridCheckBoxColumn Binding="{Binding Selected, UpdateSourceTrigger=PropertyChanged}" Width="36"/>
+              <DataGridTextColumn Header="What" Binding="{Binding Name}" Width="2*" IsReadOnly="True"/>
+              <DataGridTextColumn Header="Type" Binding="{Binding Category}" Width="100" IsReadOnly="True"/>
+              <DataGridTextColumn Header="Size" Binding="{Binding SizeText}" SortMemberPath="SizeBytes" Width="90" IsReadOnly="True"/>
+              <DataGridTextColumn Header="Files" Binding="{Binding FilesText}" Width="80" IsReadOnly="True"/>
+              <DataGridTextColumn Header="About" Binding="{Binding Description}" Width="3*" IsReadOnly="True"/>
+              <DataGridTextColumn Header="Note" Binding="{Binding Note}" Width="2*" IsReadOnly="True"/>
+            </DataGrid.Columns>
+          </DataGrid>
+        </DockPanel>
+
+        <!-- Recommendations -->
+        <DockPanel x:Name="PageRecs" Visibility="Collapsed">
+          <StackPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+            <TextBlock Text="Recommendations" Style="{StaticResource H1}"/>
+            <TextBlock Style="{StaticResource SubText}"
+                       Text="Ranked by size, how long since you used it, what kind of file it is, where it lives and whether a copy exists elsewhere. Nothing here is removed unless you tick it. Double-click a row to show it in File Explorer."/>
+            <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+              <TextBlock Text="Type" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{StaticResource Sub}"/>
+              <ComboBox x:Name="RecCategoryBox" Width="190" SelectionChanged="RecFilter_Changed"/>
+              <TextBlock Text="Risk" VerticalAlignment="Center" Margin="18,0,8,0" Foreground="{StaticResource Sub}"/>
+              <ComboBox x:Name="RecRiskBox" Width="140" SelectionChanged="RecFilter_Changed"/>
+              <Button Content="Tick all low-risk" Margin="18,0,0,0" Click="SelectLowRisk_Click"/>
+              <Button Content="Clear ticks" Margin="8,0,0,0" Click="ClearRecs_Click"/>
+            </StackPanel>
+          </StackPanel>
+          <DockPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
+            <Button x:Name="RemoveRecsButton" DockPanel.Dock="Right" Content="Remove ticked"
+                    Style="{StaticResource PrimaryButton}" IsEnabled="False"
+                    ToolTip="Removing is turned off in this preview build."/>
+            <TextBlock x:Name="RecSelectedText" VerticalAlignment="Center" Style="{StaticResource SubText}"/>
+          </DockPanel>
+          <DataGrid x:Name="RecGrid" MouseDoubleClick="RecGrid_DoubleClick">
+            <DataGrid.Columns>
+              <DataGridCheckBoxColumn Binding="{Binding Selected, UpdateSourceTrigger=PropertyChanged}" Width="36"/>
+              <DataGridTextColumn Header="Score" Binding="{Binding Score}" Width="60" IsReadOnly="True"/>
+              <DataGridTemplateColumn Header="Risk" SortMemberPath="RiskOrder" Width="70">
+                <DataGridTemplateColumn.CellTemplate>
+                  <DataTemplate>
+                    <TextBlock x:Name="t" Text="{Binding RiskText}" Foreground="{StaticResource Good}"/>
+                    <DataTemplate.Triggers>
+                      <DataTrigger Binding="{Binding RiskText}" Value="Medium">
+                        <Setter TargetName="t" Property="Foreground" Value="{StaticResource Warn}"/>
+                      </DataTrigger>
+                      <DataTrigger Binding="{Binding RiskText}" Value="High">
+                        <Setter TargetName="t" Property="Foreground" Value="{StaticResource Bad}"/>
+                      </DataTrigger>
+                    </DataTemplate.Triggers>
+                  </DataTemplate>
+                </DataGridTemplateColumn.CellTemplate>
+              </DataGridTemplateColumn>
+              <DataGridTextColumn Header="Size" Binding="{Binding SizeText}" SortMemberPath="SizeBytes" Width="85" IsReadOnly="True"/>
+              <DataGridTextColumn Header="Type" Binding="{Binding Category}" Width="130" IsReadOnly="True"/>
+              <DataGridTextColumn Header="Last used" Binding="{Binding LastUsedText}" SortMemberPath="LastUsedUtc" Width="110" IsReadOnly="True"/>
+              <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="2*" IsReadOnly="True"/>
+              <DataGridTextColumn Header="Why" Binding="{Binding Why}" Width="3*" IsReadOnly="True"/>
+            </DataGrid.Columns>
+            <DataGrid.RowStyle>
+              <Style TargetType="DataGridRow">
+                <Setter Property="ToolTip" Value="{Binding Path}"/>
+              </Style>
+            </DataGrid.RowStyle>
+          </DataGrid>
+        </DockPanel>
+
+        <!-- Snapshots -->
+        <StackPanel x:Name="PageSnapshots" Visibility="Collapsed">
+          <TextBlock Text="Snapshots" Style="{StaticResource H1}"/>
+          <TextBlock Style="{StaticResource SubText}" Margin="0,0,0,14"
+                     Text="Every cleanup will be saved here so you can undo it."/>
+          <Border Style="{StaticResource Card}">
+            <TextBlock Style="{StaticResource SubText}" TextWrapping="Wrap"
+                       Text="Coming in the next build. Junk cleanups will record a list of what was removed (those files rebuild themselves). Anything else you remove goes into a compressed vault on the same drive, kept for 14 days so you can restore it to its original location, then purged."/>
+          </Border>
+        </StackPanel>
+      </Grid>
+    </Grid>
+  </Grid>
+</Window>

@@ -1,0 +1,136 @@
+using System.ComponentModel;
+using System.Runtime.CompilerServices;
+using CleanupUtility.Core;
+
+namespace CleanupUtility.App;
+
+public abstract class Notify : INotifyPropertyChanged
+{
+    public event PropertyChangedEventHandler? PropertyChanged;
+    protected void Raise([CallerMemberName] string? name = null) =>
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+}
+
+/// <summary>A checkable row whose selection changes a running total.</summary>
+public abstract class SelectableRow : Notify
+{
+    private bool _selected;
+    public static event Action? SelectionChanged;
+
+    public bool Selected
+    {
+        get => _selected;
+        set { if (_selected == value) return; _selected = value; Raise(); SelectionChanged?.Invoke(); }
+    }
+
+    public abstract long SizeBytes { get; }
+}
+
+/// <summary>One folder in the Space Explorer tree. Child rows are built only when expanded.</summary>
+public sealed class DirVm
+{
+    private const double BarMax = 70;
+    private readonly DirNode? _node;
+    private List<DirVm>? _children;
+
+    public DirVm(DirNode node, long parentSize)
+    {
+        _node = node;
+        FullPath = node.FullPath;
+        Name = node.AccessDenied ? node.Name + "  (no access)" : node.Name;
+        SizeBytes = node.Size;
+        Init(parentSize, $"{node.Files:N0} files");
+    }
+
+    private DirVm(DirNode filesOf)
+    {
+        FullPath = filesOf.FullPath;
+        Name = "[files in this folder]";
+        SizeBytes = filesOf.OwnSize;
+        Init(filesOf.Size, $"{filesOf.OwnFiles:N0} files");
+    }
+
+    private void Init(long parentSize, string files)
+    {
+        double share = parentSize > 0 ? (double)SizeBytes / parentSize : 1;
+        SizeText = Fmt.Size(SizeBytes);
+        PercentText = $"{share * 100:0.#}%";
+        BarWidth = Math.Max(1, share * BarMax);
+        FilesText = files;
+    }
+
+    public string Name { get; }
+    public string FullPath { get; }
+    public long SizeBytes { get; }
+    public string SizeText { get; private set; } = "";
+    public string PercentText { get; private set; } = "";
+    public string FilesText { get; private set; } = "";
+    public double BarWidth { get; private set; }
+    public bool IsExpanded { get; set; }
+
+    public IEnumerable<DirVm> Children => _children ??= BuildChildren();
+
+    private List<DirVm> BuildChildren()
+    {
+        if (_node == null) return new List<DirVm>();
+        var list = _node.Children.Select(c => new DirVm(c, _node.Size)).ToList();
+        if (_node.OwnSize > 0 && _node.Children.Count > 0) list.Add(new DirVm(_node));
+        list.Sort((a, b) => b.SizeBytes.CompareTo(a.SizeBytes));
+        return list;
+    }
+}
+
+public sealed class JunkVm : SelectableRow
+{
+    public JunkVm(JunkFinding f)
+    {
+        Finding = f;
+        Selected = f.Bytes > 0 && !f.NeedsElevation;
+    }
+
+    public JunkFinding Finding { get; }
+    public string Name => Finding.Rule.Name;
+    public string Category => Finding.Rule.Category;
+    public string Description => Finding.Rule.Description;
+    public override long SizeBytes => Finding.Bytes;
+    public string SizeText => Fmt.Size(Finding.Bytes);
+    public string FilesText => $"{Finding.Files:N0}";
+
+    public string Note
+    {
+        get
+        {
+            var parts = new List<string>();
+            if (Finding.NeedsElevation) parts.Add("Needs administrator to read");
+            if (Finding.SkippedRecentFiles > 0)
+                parts.Add($"{Finding.SkippedRecentFiles:N0} recent files ({Fmt.Size(Finding.SkippedRecentBytes)}) left alone");
+            return string.Join(" · ", parts);
+        }
+    }
+}
+
+public sealed class RecVm : SelectableRow
+{
+    public RecVm(Recommendation r) => Rec = r;
+
+    public Recommendation Rec { get; }
+    public int Score => Rec.Score;
+    public string RiskText => Rec.Risk.ToString();
+    public int RiskOrder => (int)Rec.Risk;
+    public override long SizeBytes => Rec.Size;
+    public string SizeText => Fmt.Size(Rec.Size);
+    public string Category => Rec.Category;
+    public string Path => Rec.Path;
+    public string Name => System.IO.Path.GetFileName(Rec.Path);
+    public string LastUsedText => Fmt.Ago(Rec.LastUsedUtc);
+    public DateTime LastUsedUtc => Rec.LastUsedUtc;
+    public string Why => string.Join(" · ", Rec.Reasons);
+}
+
+public sealed class TipVm
+{
+    public TipVm(Tip t) { Title = t.Title; Detail = t.Detail; SizeText = Fmt.Size(t.Bytes); }
+    public string Title { get; }
+    public string Detail { get; }
+    public string SizeText { get; }
+}
