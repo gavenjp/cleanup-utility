@@ -83,3 +83,8 @@ powershell -File make-icon.ps1 -OutIco app.ico -PreviewPng logo.png
 - Real size on disk (compression, sparse files, hard links)
 - Saved scans that load instantly, refreshed in the background from the NTFS change journal
 - More junk rules: Steam, Epic, Adobe, Office, Teams (new), Windows Store app caches
+
+## License
+Copyright (C) 2026 Gaven Padgett
+
+Reclaimer is free software under the [GNU General Public License v3.0](LICENSE). You may use, study, change and share it. If you share a changed version, it must also be under the GPL with its source code available. It comes with no warranty; see the license for details.
