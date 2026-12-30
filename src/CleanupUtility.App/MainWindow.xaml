@@ -41,6 +41,7 @@
         <RadioButton x:Name="NavJunk" Style="{StaticResource Nav}" Content="Junk" Checked="Nav_Checked"/>
         <RadioButton x:Name="NavRecs" Style="{StaticResource Nav}" Content="Recommendations" Checked="Nav_Checked"/>
         <RadioButton x:Name="NavSnapshots" Style="{StaticResource Nav}" Content="Snapshots" Checked="Nav_Checked"/>
+        <RadioButton x:Name="NavTools" Style="{StaticResource Nav}" Content="Tools" Checked="Nav_Checked"/>
         <RadioButton x:Name="NavSettings" Style="{StaticResource Nav}" Content="Settings and privacy" Checked="Nav_Checked"/>
       </StackPanel>
       <StackPanel DockPanel.Dock="Bottom" VerticalAlignment="Bottom" Margin="18">
@@ -109,7 +110,7 @@
                   <TextBlock Text="Junk you can clear" Style="{StaticResource SubText}"/>
                   <TextBlock x:Name="JunkTotalText" Text="–" FontSize="22" FontWeight="SemiBold" Margin="0,4"
                              Foreground="{DynamicResource Good}"/>
-                  <TextBlock Text="Caches and temp files that apps rebuild by themselves." Style="{StaticResource SubText}"/>
+                  <TextBlock Text="Caches and temp files. One click, nothing to review." Style="{StaticResource SubText}"/>
                   <Button x:Name="CleanJunkNowButton" Content="Clean junk now" Style="{StaticResource PrimaryButton}"
                           Margin="0,10,0,0" HorizontalAlignment="Left" Click="CleanJunkNow_Click" IsEnabled="False"/>
                 </StackPanel>
@@ -128,8 +129,7 @@
                 <StackPanel>
                   <TextBlock Text="Auto Clean" Style="{StaticResource SubText}"/>
                   <TextBlock x:Name="AutoStateText" Text="Off" FontSize="22" FontWeight="SemiBold" Margin="0,4"/>
-                  <TextBlock x:Name="AutoDetailText" Style="{StaticResource SubText}"
-                             Text="Cleans junk on a schedule and when space runs low. Everything stays undoable."/>
+                  <TextBlock x:Name="AutoDetailText" Style="{StaticResource SubText}"/>
                   <Button x:Name="AutoDrivesButton" Style="{StaticResource LinkButton}" Margin="-4,8,0,0"
                           HorizontalAlignment="Left" Click="AutoDrivesButton_Click"
                           ToolTip="Choose which drives Auto Clean may clean"/>
@@ -141,7 +141,7 @@
                         <TextBlock Text="Drives Auto Clean may clean" FontWeight="SemiBold"/>
                         <ItemsControl x:Name="OverviewAutoDrives" ItemTemplate="{StaticResource AutoDriveItem}" Margin="0,8,0,0"/>
                         <TextBlock Style="{StaticResource SubText}" FontSize="11" TextWrapping="Wrap" Margin="0,8,0,0"
-                                   Text="Saved right away. USB drives are remembered by the drive itself, so a different stick that gets the same letter is never cleaned."/>
+                                   Text="Saved right away. The rest of the Auto Clean options are in Settings."/>
                       </StackPanel>
                     </Border>
                   </Popup>
@@ -159,6 +159,39 @@
                 </StackPanel>
               </Border>
             </WrapPanel>
+
+            <!-- The three ways to free space, side by side, so the difference is clear -->
+            <Border Style="{StaticResource Card}">
+              <StackPanel>
+                <TextBlock Text="What each one cleans" Style="{StaticResource SubText}"/>
+                <Grid Margin="0,8,0,0">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="24"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="24"/>
+                    <ColumnDefinition Width="*"/>
+                  </Grid.ColumnDefinitions>
+                  <StackPanel>
+                    <TextBlock Text="Clean junk now" FontWeight="SemiBold" Foreground="{DynamicResource Good}"/>
+                    <TextBlock Style="{StaticResource SubText}" TextWrapping="Wrap" Margin="0,2,0,0"
+                               Text="Caches and temp files that apps and Windows rebuild on their own. Nothing to review: one click clears all of it on the drive you scanned. To pick single items, use the Junk page."/>
+                  </StackPanel>
+                  <StackPanel Grid.Column="2">
+                    <TextBlock Text="Recommendations" FontWeight="SemiBold" Foreground="{DynamicResource Warn}"/>
+                    <TextBlock Style="{StaticResource SubText}" TextWrapping="Wrap" Margin="0,2,0,0"
+                               Text="Your own files that look unneeded: old installers, duplicates, leftover logs and backups, stale build folders. These don't come back on their own, so nothing goes until you tick it."/>
+                  </StackPanel>
+                  <StackPanel Grid.Column="4">
+                    <TextBlock Text="Auto Clean" FontWeight="SemiBold" Foreground="{DynamicResource Accent}"/>
+                    <TextBlock Style="{StaticResource SubText}" TextWrapping="Wrap" Margin="0,2,0,0"
+                               Text="Clean junk now, done for you: on a schedule and when space runs low, on the drives you choose. It takes recommendations only if you allow it in Settings."/>
+                  </StackPanel>
+                </Grid>
+                <TextBlock Style="{StaticResource SubText}" TextWrapping="Wrap" Margin="0,10,0,0"
+                           Text="All three move items to the undo vault first, so anything can be put back from Snapshots."/>
+              </StackPanel>
+            </Border>
 
             <Border Style="{StaticResource Card}">
               <StackPanel>
@@ -205,7 +238,8 @@
                          Style="{StaticResource SubText}"/>
             </StackPanel>
           </DockPanel>
-          <TreeView x:Name="Tree" Grid.Row="1" SelectedItemChanged="Tree_SelectedItemChanged">
+          <TreeView x:Name="Tree" Grid.Row="1" SelectedItemChanged="Tree_SelectedItemChanged"
+                    PreviewMouseRightButtonDown="Tree_PreviewRightDown" ContextMenuOpening="Tree_ContextMenuOpening">
             <TreeView.ItemContainerStyle>
               <Style TargetType="TreeViewItem">
                 <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}"/>
@@ -229,7 +263,7 @@
             <TreeView.ContextMenu>
               <ContextMenu>
                 <MenuItem Header="Open in File Explorer" Click="TreeOpen_Click"/>
-                <MenuItem Header="Remove to vault (undoable)" Click="TreeRemove_Click"/>
+                <MenuItem x:Name="TreeRemoveItem" Header="Remove to vault (undoable)" Click="TreeRemove_Click"/>
               </ContextMenu>
             </TreeView.ContextMenu>
           </TreeView>
@@ -338,7 +372,7 @@
           <StackPanel DockPanel.Dock="Top" Margin="0,0,0,10">
             <TextBlock Text="Recommendations" Style="{StaticResource H1}"/>
             <TextBlock Style="{StaticResource SubText}"
-                       Text="Ranked by size, how long since you used it, what kind of file it is, where it lives and whether a copy exists elsewhere. Only ticked items are removed, and they go to the vault so you can undo. Use the folder button (or right-click) to open an item's location in File Explorer."/>
+                       Text="Your own files that look unneeded. Unlike junk, they don't come back on their own, so only what you tick is removed (to the vault, so you can undo). Ranked by size, how long since you used it, the kind of file, where it lives and whether a copy exists elsewhere."/>
             <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
               <TextBlock Text="Type" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource Sub}"/>
               <ComboBox x:Name="RecCategoryBox" Width="190" SelectionChanged="RecFilter_Changed"/>
@@ -404,19 +438,103 @@
         <DockPanel x:Name="PageSnapshots" Visibility="Collapsed">
           <StackPanel DockPanel.Dock="Top" Margin="0,0,0,10">
             <TextBlock Text="Snapshots" Style="{StaticResource H1}"/>
-            <TextBlock x:Name="SnapshotsSubText" Style="{StaticResource SubText}"
-                       Text="Every cleanup is recorded here. Restore puts items back exactly where they were."/>
+            <TextBlock x:Name="SnapshotsSubText" Style="{StaticResource SubText}"/>
           </StackPanel>
           <DockPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
-            <Button DockPanel.Dock="Right" Content="Restore selected" Style="{StaticResource PrimaryButton}"
-                    Margin="8,0,0,0" Click="RestoreSnapshot_Click"/>
+            <Button DockPanel.Dock="Right" Content="Restore whole cleanup" Style="{StaticResource PrimaryButton}"
+                    Margin="8,0,0,0" Click="RestoreSnapshot_Click"
+                    ToolTip="Puts back everything from the selected cleanup. To pick single items, open its drop-down."/>
             <Button DockPanel.Dock="Right" Content="Empty from vault now" Margin="8,0,0,0" Click="PurgeSnapshot_Click"
                     ToolTip="Frees the space now. The cleanup can no longer be undone."/>
-            <Button DockPanel.Dock="Right" Content="Open activity log" Click="OpenLog_Click"/>
             <TextBlock/>
           </DockPanel>
-          <DataGrid x:Name="SnapshotsGrid" SelectionMode="Single" MouseDoubleClick="SnapshotsGrid_DoubleClick">
+          <DataGrid x:Name="SnapshotsGrid" SelectionMode="Single" MouseDoubleClick="SnapshotsGrid_DoubleClick"
+                    VirtualizingPanel.ScrollUnit="Pixel">
+            <DataGrid.RowStyle>
+              <!-- Opened by the arrow or a double-click, not by selecting the row. (Don't set
+                   RowDetailsVisibilityMode on the grid: a value set there overrides this.) -->
+              <Style TargetType="DataGridRow">
+                <Setter Property="DetailsVisibility" Value="{Binding DetailsVisibility}"/>
+              </Style>
+            </DataGrid.RowStyle>
+            <!-- The drop-down: every file and folder this cleanup removed, restorable one by one -->
+            <DataGrid.RowDetailsTemplate>
+              <DataTemplate>
+                <!-- Pinned to the list's visible width: without a width, the inner list's stretchy
+                     columns get no room (and WPF can loop on the layout). -->
+                <Border Background="{DynamicResource Bg}" BorderBrush="{DynamicResource Line}" BorderThickness="0,1"
+                        Padding="34,10,12,12" HorizontalAlignment="Left"
+                        Width="{Binding ViewportWidth, RelativeSource={RelativeSource AncestorType=ScrollViewer}}">
+                  <DockPanel>
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                      <Button DockPanel.Dock="Right" Content="Restore ticked" Style="{StaticResource PrimaryButton}"
+                              Margin="8,0,0,0" Click="SnapRestoreTicked_Click" IsEnabled="{Binding AnyRestorable}"/>
+                      <Button DockPanel.Dock="Right" Content="Tick all" Click="SnapTickAll_Click" IsEnabled="{Binding AnyRestorable}"/>
+                      <TextBlock Text="{Binding DetailsSummary}" Style="{StaticResource SubText}" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <DataGrid ItemsSource="{Binding Items}" MaxHeight="320" SelectionMode="Extended" RowHeight="28"
+                              VirtualizingPanel.ScrollUnit="Pixel">
+                      <DataGrid.ContextMenu>
+                        <ContextMenu>
+                          <MenuItem Header="Restore" Click="SnapItemMenuRestore_Click"/>
+                          <MenuItem Header="Open original location" Click="SnapItemMenuOpen_Click"/>
+                          <MenuItem Header="Copy path" Click="SnapItemMenuCopy_Click"/>
+                        </ContextMenu>
+                      </DataGrid.ContextMenu>
+                      <DataGrid.Columns>
+                        <DataGridTemplateColumn Width="34" CanUserSort="False">
+                          <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                              <CheckBox IsChecked="{Binding Selected, UpdateSourceTrigger=PropertyChanged}" Visibility="{Binding RestoreVisibility}"
+                                        AutomationProperties.Name="{Binding Name, StringFormat=Tick {0}}"
+                                        HorizontalAlignment="Center" Focusable="False"/>
+                            </DataTemplate>
+                          </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                        <DataGridTemplateColumn Header="Status" SortMemberPath="Status" Width="190">
+                          <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                              <TextBlock Text="{Binding Status}" ToolTip="{Binding StatusTip}" TextTrimming="CharacterEllipsis"/>
+                            </DataTemplate>
+                          </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                        <DataGridTextColumn Header="Size" Binding="{Binding SizeText}" SortMemberPath="SizeBytes" Width="80" IsReadOnly="True"/>
+                        <DataGridTextColumn Header="Kind" Binding="{Binding Kind}" Width="60" IsReadOnly="True"/>
+                        <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="2*" IsReadOnly="True"/>
+                        <DataGridTemplateColumn Width="34" CanUserSort="False">
+                          <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                              <Button Style="{StaticResource RowFolderButton}" Click="SnapItemOpen_Click"
+                                      ToolTip="Open the folder it came from"/>
+                            </DataTemplate>
+                          </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                        <DataGridTextColumn Header="Came from" Binding="{Binding Folder}" Width="3*" IsReadOnly="True"/>
+                        <DataGridTemplateColumn Width="84" CanUserSort="False">
+                          <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                              <Button Content="Restore" Padding="10,1" Margin="0,2" Click="SnapItemRestore_Click"
+                                      Visibility="{Binding RestoreVisibility}"
+                                      AutomationProperties.Name="{Binding Name, StringFormat=Restore {0}}"/>
+                            </DataTemplate>
+                          </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                      </DataGrid.Columns>
+                    </DataGrid>
+                  </DockPanel>
+                </Border>
+              </DataTemplate>
+            </DataGrid.RowDetailsTemplate>
             <DataGrid.Columns>
+              <DataGridTemplateColumn Width="34" CanUserSort="False">
+                <DataGridTemplateColumn.CellTemplate>
+                  <DataTemplate>
+                    <Button Style="{StaticResource IconButton}" Width="26" Height="22" FontSize="11"
+                            Content="{Binding Arrow}" ToolTip="{Binding ArrowTip}"
+                            AutomationProperties.Name="{Binding ArrowTip}" Click="SnapExpand_Click"/>
+                  </DataTemplate>
+                </DataGridTemplateColumn.CellTemplate>
+              </DataGridTemplateColumn>
               <DataGridTextColumn Header="When" Binding="{Binding When}" SortMemberPath="CreatedUtc" Width="130" IsReadOnly="True"/>
               <DataGridTextColumn Header="What" Binding="{Binding Title}" Width="2*" IsReadOnly="True"/>
               <DataGridTextColumn Header="Items" Binding="{Binding ItemsText}" Width="70" IsReadOnly="True"/>
@@ -428,17 +546,192 @@
           </DataGrid>
         </DockPanel>
 
+        <!-- Tools: move to a new PC, format a drive, bootable USB from an ISO -->
+        <ScrollViewer x:Name="PageTools" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+          <StackPanel MaxWidth="860" HorizontalAlignment="Left">
+            <TextBlock Text="Tools" Style="{StaticResource H1}" Margin="0,0,0,12"/>
+
+            <!-- Move to a new PC -->
+            <Border Style="{StaticResource Card}">
+              <StackPanel>
+                <TextBlock Text="Move to a new PC" FontWeight="SemiBold" FontSize="15"/>
+                <TextBlock Style="{StaticResource SubText}" TextWrapping="Wrap" Margin="0,2,0,10"
+                           Text="Copy your personal folders to a USB stick or external drive, then plug it into the new PC and load them there. Every file is checked on the way, and nothing on the new PC is overwritten. Programs can't be copied, so you also get a checklist of what to reinstall."/>
+                <StackPanel Orientation="Horizontal">
+                  <Button x:Name="ExportOpenButton" Content="Copy files from this PC" Click="ExportOpen_Click"/>
+                  <Button x:Name="ImportOpenButton" Content="Load files onto this PC" Margin="8,0,0,0" Click="ImportOpen_Click"/>
+                </StackPanel>
+
+                <!-- Copy off this PC -->
+                <StackPanel x:Name="ExportPanel" Visibility="Collapsed" Margin="0,16,0,0">
+                  <TextBlock Text="What to copy" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                  <ItemsControl x:Name="ExportFolders">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate DataType="{x:Type local:TransferFolderVm}">
+                        <StackPanel Orientation="Horizontal" Margin="0,2">
+                          <CheckBox IsChecked="{Binding Include}" Content="{Binding Name}" Width="190" ToolTip="{Binding Path}"/>
+                          <TextBlock Text="{Binding SizeText}" Style="{StaticResource SubText}" VerticalAlignment="Center" Width="300"/>
+                          <Button Style="{StaticResource IconButton}" Content="&#xE711;" Width="24" Height="22" FontSize="10"
+                                  Visibility="{Binding RemoveVisibility}" Click="ExportRemoveFolder_Click"
+                                  ToolTip="Take this folder off the list" AutomationProperties.Name="Take this folder off the list"/>
+                        </StackPanel>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                  <Button Style="{StaticResource LinkButton}" Content="Add another folder…" HorizontalAlignment="Left"
+                          Margin="-4,4,0,0" Click="ExportAddFolder_Click"/>
+                  <TextBlock Text="Copy to" FontWeight="SemiBold" Margin="0,12,0,4"/>
+                  <StackPanel Orientation="Horizontal">
+                    <ComboBox x:Name="ExportDest" Width="380" SelectionChanged="ExportDest_Changed"
+                              AutomationProperties.Name="Copy to"/>
+                    <Button Content="Choose folder…" Margin="8,0,0,0" Click="ExportChoose_Click"/>
+                  </StackPanel>
+                  <TextBlock x:Name="ExportCheckText" Style="{StaticResource SubText}" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                  <Button x:Name="ExportStartButton" Content="Start copying" Style="{StaticResource PrimaryButton}"
+                          HorizontalAlignment="Left" Margin="0,10,0,0" Click="ExportStart_Click"/>
+                </StackPanel>
+
+                <!-- Load onto this PC -->
+                <StackPanel x:Name="ImportPanel" Visibility="Collapsed" Margin="0,16,0,0">
+                  <TextBlock Text="Transfer to load" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                  <StackPanel Orientation="Horizontal">
+                    <ComboBox x:Name="ImportPick" Width="520" SelectionChanged="ImportPick_Changed"
+                              AutomationProperties.Name="Transfer to load"/>
+                    <Button Style="{StaticResource IconButton}" Content="&#xE72C;" Margin="6,0,0,0" Click="ImportRefresh_Click"
+                            ToolTip="Look on the drives again" AutomationProperties.Name="Look on the drives again"/>
+                    <Button Content="Choose folder…" Margin="6,0,0,0" Click="ImportChoose_Click"/>
+                  </StackPanel>
+                  <TextBlock x:Name="ImportNoneText" Style="{StaticResource SubText}" TextWrapping="Wrap" Margin="0,6,0,0"
+                             Text="No transfer found. Plug in the drive you copied to, or choose its folder."/>
+                  <StackPanel x:Name="ImportDetails" Visibility="Collapsed">
+                    <TextBlock Text="Where it goes" FontWeight="SemiBold" Margin="0,12,0,4"/>
+                    <ItemsControl x:Name="ImportMap">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="{x:Type local:ImportMapVm}">
+                          <StackPanel Orientation="Horizontal" Margin="0,2">
+                            <TextBlock Text="{Binding Name}" Width="150" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock Text="{Binding Detail}" Style="{StaticResource SubText}" Width="170"/>
+                            <TextBlock Text="{Binding Target}" Style="{StaticResource SubText}" TextTrimming="CharacterEllipsis" MaxWidth="440"
+                                       ToolTip="{Binding Target}"/>
+                          </StackPanel>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock Style="{StaticResource SubText}" TextWrapping="Wrap" Margin="0,8,0,0"
+                               Text="Files that are already here are skipped. If a different file has the same name, both are kept and the new one gets &quot;(from the old PC's name)&quot; added to its name."/>
+                    <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                      <Button x:Name="ImportStartButton" Content="Load files" Style="{StaticResource PrimaryButton}" Click="ImportStart_Click"/>
+                      <Button x:Name="ImportProgramsButton" Content="Open the programs checklist" Margin="8,0,0,0" Click="ImportPrograms_Click"/>
+                    </StackPanel>
+                  </StackPanel>
+                </StackPanel>
+
+                <!-- Progress and result, shared by copy and load -->
+                <StackPanel x:Name="TransferProgressPanel" Visibility="Collapsed" Margin="0,16,0,0">
+                  <DockPanel>
+                    <Button x:Name="TransferStopButton" DockPanel.Dock="Right" Content="Stop" Margin="12,0,0,0" Click="TransferStop_Click"/>
+                    <TextBlock x:Name="TransferStatus" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                  </DockPanel>
+                  <ProgressBar x:Name="TransferBar" Height="6" Maximum="100" Margin="0,8,0,0" Foreground="{DynamicResource Accent}"
+                               Background="{DynamicResource Panel2}" BorderThickness="0"/>
+                </StackPanel>
+                <StackPanel x:Name="TransferResultPanel" Visibility="Collapsed" Margin="0,16,0,0">
+                  <TextBlock x:Name="TransferResultText" TextWrapping="Wrap"/>
+                  <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                    <Button x:Name="TransferOpenButton" Content="Open folder" Click="TransferOpen_Click"/>
+                    <Button x:Name="TransferListButton" Content="Open the programs checklist" Margin="8,0,0,0" Click="TransferList_Click"/>
+                    <Button x:Name="TransferSkippedButton" Content="What was skipped" Margin="8,0,0,0" Click="TransferSkipped_Click"/>
+                  </StackPanel>
+                </StackPanel>
+              </StackPanel>
+            </Border>
+
+            <!-- Format a drive -->
+            <Border Style="{StaticResource Card}">
+              <StackPanel>
+                <DockPanel>
+                  <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE72C;" Click="EraseRefresh_Click"
+                          ToolTip="Look for drives again" AutomationProperties.Name="Look for drives again"/>
+                  <TextBlock Text="Format a drive" FontWeight="SemiBold" FontSize="15" VerticalAlignment="Center"/>
+                </DockPanel>
+                <TextBlock Style="{StaticResource SubText}" TextWrapping="Wrap" Margin="0,2,0,10"
+                           Text="Erases a USB stick, SD card or external drive and sets it up fresh. Only plug-in drives are listed: the drive Windows runs from and the one Reclaimer runs from are never offered. This can't be undone, and Windows asks for administrator approval first."/>
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                  <TextBlock Text="Drive" Width="110" VerticalAlignment="Center"/>
+                  <ComboBox x:Name="FormatDrive" Width="420" SelectionChanged="FormatDrive_Changed" AutomationProperties.Name="Drive to format">
+                    <ComboBox.ItemContainerStyle>
+                      <Style TargetType="ComboBoxItem" BasedOn="{StaticResource {x:Type ComboBoxItem}}">
+                        <Setter Property="IsEnabled" Value="{Binding Allowed}"/>
+                      </Style>
+                    </ComboBox.ItemContainerStyle>
+                  </ComboBox>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                  <TextBlock Text="File system" Width="110" VerticalAlignment="Center"/>
+                  <ComboBox x:Name="FormatFs" Width="120" SelectionChanged="FormatFs_Changed" AutomationProperties.Name="File system"/>
+                  <TextBlock x:Name="FormatFsNote" Style="{StaticResource SubText}" VerticalAlignment="Center" Margin="10,0,0,0"/>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal">
+                  <TextBlock Text="Name" Width="110" VerticalAlignment="Center"/>
+                  <TextBox x:Name="FormatLabel" Width="200" Padding="4,3" AutomationProperties.Name="New drive name"/>
+                </StackPanel>
+                <TextBlock x:Name="FormatInfo" Style="{StaticResource SubText}" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                <Button x:Name="FormatButton" Content="Format…" HorizontalAlignment="Left" Margin="0,10,0,0" Click="Format_Click"/>
+                <StackPanel x:Name="FormatJobPanel" Visibility="Collapsed" Margin="0,12,0,0">
+                  <TextBlock x:Name="FormatJobText" TextWrapping="Wrap"/>
+                  <ProgressBar x:Name="FormatJobBar" Height="6" Maximum="100" Margin="0,8,0,0" Foreground="{DynamicResource Accent}"
+                               Background="{DynamicResource Panel2}" BorderThickness="0"/>
+                </StackPanel>
+              </StackPanel>
+            </Border>
+
+            <!-- Bootable USB from an ISO -->
+            <Border Style="{StaticResource Card}">
+              <StackPanel>
+                <TextBlock Text="Make a bootable USB from an ISO" FontWeight="SemiBold" FontSize="15"/>
+                <TextBlock Style="{StaticResource SubText}" TextWrapping="Wrap" Margin="0,2,0,10"
+                           Text="Puts a Windows installer, Linux or another ISO disc image on a USB stick so a PC can start from it. Everything on the stick is erased. Windows asks for administrator approval first."/>
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                  <TextBlock Text="ISO file" Width="110" VerticalAlignment="Center"/>
+                  <Button Content="Choose ISO…" Click="IsoChoose_Click"/>
+                  <TextBlock x:Name="IsoName" Style="{StaticResource SubText}" VerticalAlignment="Center" Margin="10,0,0,0"
+                             TextTrimming="CharacterEllipsis" MaxWidth="440" Text="None chosen"/>
+                </StackPanel>
+                <TextBlock x:Name="IsoInfoText" Style="{StaticResource SubText}" TextWrapping="Wrap" Margin="110,0,0,6" Visibility="Collapsed"/>
+                <StackPanel Orientation="Horizontal">
+                  <TextBlock Text="USB stick" Width="110" VerticalAlignment="Center"/>
+                  <ComboBox x:Name="IsoDrive" Width="420" SelectionChanged="IsoDrive_Changed" AutomationProperties.Name="USB stick to write to">
+                    <ComboBox.ItemContainerStyle>
+                      <Style TargetType="ComboBoxItem" BasedOn="{StaticResource {x:Type ComboBoxItem}}">
+                        <Setter Property="IsEnabled" Value="{Binding Allowed}"/>
+                      </Style>
+                    </ComboBox.ItemContainerStyle>
+                  </ComboBox>
+                </StackPanel>
+                <TextBlock x:Name="IsoCheckText" Style="{StaticResource SubText}" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                <Button x:Name="IsoButton" Content="Write to USB…" HorizontalAlignment="Left" Margin="0,10,0,0" Click="IsoWrite_Click"/>
+                <StackPanel x:Name="IsoJobPanel" Visibility="Collapsed" Margin="0,12,0,0">
+                  <DockPanel>
+                    <Button x:Name="IsoStopButton" DockPanel.Dock="Right" Content="Stop" Margin="12,0,0,0" Click="IsoStop_Click"/>
+                    <TextBlock x:Name="IsoJobText" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                  </DockPanel>
+                  <ProgressBar x:Name="IsoJobBar" Height="6" Maximum="100" Margin="0,8,0,0" Foreground="{DynamicResource Accent}"
+                               Background="{DynamicResource Panel2}" BorderThickness="0"/>
+                </StackPanel>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+        </ScrollViewer>
+
         <!-- Settings and privacy -->
         <ScrollViewer x:Name="PageSettings" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
           <StackPanel MaxWidth="860" HorizontalAlignment="Left">
-            <TextBlock Text="Settings and privacy" Style="{StaticResource H1}" Margin="0,0,0,12"/>
+            <TextBlock Text="Settings and privacy" Style="{StaticResource H1}"/>
+            <TextBlock Text="Changes are saved as you make them." Style="{StaticResource SubText}" Margin="0,0,0,12"/>
 
             <Border Style="{StaticResource Card}">
               <StackPanel Orientation="Horizontal">
-                <StackPanel Width="230">
-                  <TextBlock Text="Appearance" FontWeight="SemiBold" FontSize="15"/>
-                  <TextBlock Text="Changes right away." Style="{StaticResource SubText}"/>
-                </StackPanel>
+                <TextBlock Text="Appearance" FontWeight="SemiBold" FontSize="15" Width="230" VerticalAlignment="Center"/>
                 <ComboBox x:Name="SetTheme" Width="170" VerticalAlignment="Center" SelectionChanged="SetTheme_Changed"/>
               </StackPanel>
             </Border>
@@ -447,30 +740,30 @@
               <StackPanel>
                 <TextBlock Text="Auto Clean" FontWeight="SemiBold" FontSize="15"/>
                 <TextBlock Style="{StaticResource SubText}" Margin="0,2,0,10"
-                           Text="Runs in the background through Windows Task Scheduler, at low priority, never on battery. Missed runs happen as soon as the PC is back on."/>
-                <CheckBox x:Name="SetAutoEnabled" Content="Turn on Auto Clean"/>
+                           Text="Does what Clean junk now does, on its own. It runs through Windows Task Scheduler at low priority and never on battery, and missed runs happen as soon as the PC is back on."/>
+                <CheckBox x:Name="SetAutoEnabled" Content="Turn on Auto Clean" Checked="Setting_Changed" Unchecked="Setting_Changed"/>
                 <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
                   <TextBlock Text="Run" VerticalAlignment="Center" Width="230"/>
-                  <ComboBox x:Name="SetSchedule" Width="120"/>
+                  <ComboBox x:Name="SetSchedule" Width="120" SelectionChanged="Setting_Changed"/>
                   <TextBlock Text="at" VerticalAlignment="Center" Margin="10,0"/>
-                  <ComboBox x:Name="SetHour" Width="100"/>
+                  <ComboBox x:Name="SetHour" Width="100" SelectionChanged="Setting_Changed"/>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
                   <TextBlock Text="Also run when free space is below" VerticalAlignment="Center" Width="230"/>
-                  <TextBox x:Name="SetLowSpace" Width="60" Padding="3"/>
+                  <TextBox x:Name="SetLowSpace" Width="60" Padding="3" TextChanged="Setting_Changed" LostFocus="SettingText_LostFocus"/>
                   <TextBlock Text="GB (0 = off)" VerticalAlignment="Center" Margin="8,0" Foreground="{DynamicResource Sub}"/>
                 </StackPanel>
-                <CheckBox x:Name="SetNotify" Content="Show a notification after it cleans, with a link to undo" Margin="0,10,0,0"/>
-                <CheckBox x:Name="SetAutoRecs" Margin="0,8,0,0"
-                          Content="Also move low-risk recommendations to the vault (old installers, extracted archives, duplicates, stale build folders)"/>
+                <CheckBox x:Name="SetNotify" Content="Show a notification after it cleans, with a link to undo" Margin="0,10,0,0" Checked="Setting_Changed" Unchecked="Setting_Changed"/>
+                <CheckBox x:Name="SetAutoRecs" Margin="0,8,0,0" Checked="Setting_Changed" Unchecked="Setting_Changed"
+                          Content="Also move low-risk recommendations to the vault (old installers, extracted archives, leftover files, duplicates, stale build folders)"/>
                 <StackPanel Orientation="Horizontal" Margin="24,6,0,0">
                   <TextBlock Text="Only items scoring at least" VerticalAlignment="Center" Width="206"/>
-                  <TextBox x:Name="SetAutoRecScore" Width="60" Padding="3"/>
+                  <TextBox x:Name="SetAutoRecScore" Width="60" Padding="3" TextChanged="Setting_Changed" LostFocus="SettingText_LostFocus"/>
                   <TextBlock Text="out of 100" VerticalAlignment="Center" Margin="8,0" Foreground="{DynamicResource Sub}"/>
                 </StackPanel>
                 <TextBlock Text="Drives Auto Clean may clean" FontWeight="SemiBold" Margin="0,14,0,2"/>
                 <TextBlock Style="{StaticResource SubText}" Margin="0,0,0,6"
-                           Text="Changes right away. Internal drives start ticked and USB drives don't. USB drives are remembered by the drive itself, so a different stick that gets the same letter is never cleaned. Items already in the vault are still emptied when their keep period ends."/>
+                           Text="Internal drives start ticked and USB drives don't. A USB drive is remembered by the drive itself, so a different stick that gets the same letter is never cleaned."/>
                 <ItemsControl x:Name="SetAutoDrives" ItemTemplate="{StaticResource AutoDriveItem}"/>
                 <TextBlock x:Name="SetAutoDrivesSummary" Style="{StaticResource SubText}" Margin="0,4,0,0"/>
                 <TextBlock Text="Junk Auto Clean includes" FontWeight="SemiBold" Margin="0,14,0,6"/>
@@ -494,26 +787,21 @@
                            Text="Cleaned items are moved, not deleted, into a compressed vault on the same drive. After the keep period they are deleted for good."/>
                 <StackPanel Orientation="Horizontal">
                   <TextBlock Text="Keep cleaned junk for" VerticalAlignment="Center" Width="230"/>
-                  <TextBox x:Name="SetJunkKeep" Width="60" Padding="3"/>
+                  <TextBox x:Name="SetJunkKeep" Width="60" Padding="3" TextChanged="Setting_Changed" LostFocus="SettingText_LostFocus"/>
                   <TextBlock Text="days (0 = delete right away)" VerticalAlignment="Center" Margin="8,0" Foreground="{DynamicResource Sub}"/>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
                   <TextBlock Text="Keep removed files and folders for" VerticalAlignment="Center" Width="230"/>
-                  <TextBox x:Name="SetRemovedKeep" Width="60" Padding="3"/>
+                  <TextBox x:Name="SetRemovedKeep" Width="60" Padding="3" TextChanged="Setting_Changed" LostFocus="SettingText_LostFocus"/>
                   <TextBlock Text="days (at least 1)" VerticalAlignment="Center" Margin="8,0" Foreground="{DynamicResource Sub}"/>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
                   <TextBlock Text="If a drive gets nearly full, empty the oldest vault items to keep" VerticalAlignment="Center" Width="390" TextWrapping="Wrap"/>
-                  <TextBox x:Name="SetEmergency" Width="60" Padding="3"/>
+                  <TextBox x:Name="SetEmergency" Width="60" Padding="3" TextChanged="Setting_Changed" LostFocus="SettingText_LostFocus"/>
                   <TextBlock Text="GB free (0 = never)" VerticalAlignment="Center" Margin="8,0" Foreground="{DynamicResource Sub}"/>
                 </StackPanel>
               </StackPanel>
             </Border>
-
-            <StackPanel Orientation="Horizontal" Margin="0,0,0,16">
-              <Button Content="Save settings" Style="{StaticResource PrimaryButton}" Click="SaveSettings_Click"/>
-              <TextBlock x:Name="SettingsSavedText" VerticalAlignment="Center" Margin="12,0" Style="{StaticResource SubText}"/>
-            </StackPanel>
 
             <Border x:Name="PrivacyCard" Style="{StaticResource Card}" BorderBrush="{DynamicResource GoodLine}">
               <StackPanel>

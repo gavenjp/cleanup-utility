@@ -187,11 +187,56 @@ public sealed class ExtVm
     public string PercentText => $"{Percent:0.0}%";
 }
 
-public sealed class SnapshotVm
+public sealed class SnapshotVm : Notify
 {
+    private bool _expanded;
+    private List<SnapshotItemVm>? _items;
+
     public SnapshotVm(Snapshot s) => Snap = s;
 
     public Snapshot Snap { get; }
+
+    /// <summary>The drop-down under the row: everything this cleanup removed, restorable one by one.</summary>
+    public bool IsExpanded
+    {
+        get => _expanded;
+        set
+        {
+            if (_expanded == value) return;
+            _expanded = value;
+            Raise();
+            Raise(nameof(DetailsVisibility));
+            Raise(nameof(Arrow));
+            Raise(nameof(ArrowTip));
+        }
+    }
+    public System.Windows.Visibility DetailsVisibility => _expanded ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
+    public string Arrow => _expanded ? "\uE70D" : "\uE76C"; // Segoe Fluent Icons: chevron down / right
+    public string ArrowTip => _expanded ? "Hide what was removed" : "Show what was removed";
+
+    /// <summary>Built only when the drop-down first opens (junk cleanups can hold thousands of files).</summary>
+    public List<SnapshotItemVm> Items => _items ??= Snap.Items
+        .OrderBy(i => i.VaultPath == null || i.Restored) // what can still come back first
+        .ThenByDescending(i => i.Size)
+        .Select(i => new SnapshotItemVm(Snap, i)).ToList();
+
+    public bool AnyRestorable => Snap.Items.Any(SnapshotItemVm.Restorable(Snap));
+
+    public string DetailsSummary
+    {
+        get
+        {
+            int held = Snap.Items.Count(SnapshotItemVm.Restorable(Snap));
+            int restored = Snap.Items.Count(i => i.Restored);
+            int gone = Snap.Items.Count - held - restored;
+            var parts = new List<string>();
+            if (held > 0) parts.Add($"{held:N0} held in the vault until {Snap.PurgeAfterUtc.ToLocalTime():MMM d}");
+            if (restored > 0) parts.Add($"{restored:N0} restored");
+            if (gone > 0) parts.Add($"{gone:N0} deleted for good");
+            return (parts.Count == 0 ? "Nothing recorded." : string.Join(" · ", parts) + ".") +
+                   (held > 0 ? " Tick items or use Restore on a row to put just those back." : "");
+        }
+    }
     public DateTime CreatedUtc => Snap.CreatedUtc;
     public string When => Snap.CreatedUtc.ToLocalTime().ToString("MMM d, h:mm tt");
     public string Title => Snap.Title;
@@ -210,6 +255,57 @@ public sealed class SnapshotVm
             return $"Restorable until {Snap.PurgeAfterUtc.ToLocalTime():MMM d}";
         }
     }
+}
+
+/// <summary>One file or folder inside a cleanup, shown in that snapshot's drop-down.</summary>
+public sealed class SnapshotItemVm : Notify
+{
+    private bool _selected;
+
+    public SnapshotItemVm(Snapshot snap, SnapshotItem item) { Snap = snap; Item = item; }
+
+    public Snapshot Snap { get; }
+    public SnapshotItem Item { get; }
+
+    public static Func<SnapshotItem, bool> Restorable(Snapshot s) => i => !s.Purged && i.VaultPath != null && !i.Restored;
+    public bool CanRestore => Restorable(Snap)(Item);
+    public System.Windows.Visibility RestoreVisibility => CanRestore ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
+
+    public bool Selected
+    {
+        get => _selected;
+        set { value &= CanRestore; if (_selected == value) return; _selected = value; Raise(); }
+    }
+
+    public string Name
+    {
+        get
+        {
+            var n = Path.GetFileName(Item.OriginalPath.TrimEnd('\\'));
+            return string.IsNullOrEmpty(n) ? Item.OriginalPath : n;
+        }
+    }
+    public string Folder => Path.GetDirectoryName(Item.OriginalPath.TrimEnd('\\')) ?? "";
+    public string Kind => Item.IsFolder ? "Folder" : "File";
+    public long SizeBytes => Item.Size;
+    public string SizeText => Fmt.Size(Item.Size);
+
+    public string Status
+    {
+        get
+        {
+            if (Item.Restored) return "Restored";
+            if (Item.VaultPath == null) return "Deleted right away";
+            if (Snap.Purged) return "Deleted (vault emptied)";
+            var drive = Path.GetPathRoot(Item.VaultPath);
+            if (drive != null && !Directory.Exists(drive)) return $"In vault on {drive.TrimEnd('\\')} (plug it in)";
+            return $"In vault until {Snap.PurgeAfterUtc.ToLocalTime():MMM d}";
+        }
+    }
+
+    public string StatusTip => Item.VaultPath == null && !Item.Restored
+        ? "Caches and the Recycle Bin are deleted outright: apps rebuild caches on their own."
+        : Item.OriginalPath;
 }
 
 public sealed class RuleToggleVm : Notify

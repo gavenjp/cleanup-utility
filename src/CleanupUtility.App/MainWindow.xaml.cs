@@ -59,8 +59,7 @@ public partial class MainWindow : Window
         Map.ZoomRequested += node => ShowInMap(node);
         _searchTimer.Tick += (_, _) => { _searchTimer.Stop(); ApplyFileSearch(); };
 
-        JunkSubText.Text = "Caches and temp files that apps and Windows recreate on their own. " +
-                           "Files changed recently are always left alone.";
+        JunkSubText.Text = JunkIntro("the drive you scan");
         LoadSettingsIntoForm();
         RefreshAutoCard();
         RefreshSnapshots();
@@ -69,6 +68,11 @@ public partial class MainWindow : Window
         if (startPage == "snapshots")
         {
             NavSnapshots.IsChecked = true;
+            Welcome.Visibility = Visibility.Collapsed;
+        }
+        else if (startPage == "tools")
+        {
+            NavTools.IsChecked = true;
             Welcome.Visibility = Visibility.Collapsed;
         }
 
@@ -194,9 +198,15 @@ public partial class MainWindow : Window
         PageJunk.Visibility = Vis(NavJunk);
         PageRecs.Visibility = Vis(NavRecs);
         PageSnapshots.Visibility = Vis(NavSnapshots);
+        PageTools.Visibility = Vis(NavTools);
         PageSettings.Visibility = Vis(NavSettings);
         if (NavSnapshots.IsChecked == true) RefreshSnapshots();
+        if (NavTools.IsChecked == true) ToolsShown();
     }
+
+    private static string JunkIntro(string where) =>
+        $"Caches and temp files on {where} that apps and Windows rebuild on their own, so there's nothing to review. " +
+        "Clean junk now on the Overview clears all of it; here you can pick. Files changed recently are always left alone.";
 
     private static Visibility Vis(RadioButton r) => r.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
     private void GoRecs_Click(object sender, RoutedEventArgs e) => NavRecs.IsChecked = true;
@@ -242,8 +252,7 @@ public partial class MainWindow : Window
 
             _loc = loc;
             _junkDrives = drive.Roots;
-            JunkSubText.Text = $"Caches and temp files on {(drive.IsAll ? "all drives" : drive.Roots[0].TrimEnd('\\'))} that apps and Windows recreate on their own. " +
-                               "Files changed recently are always left alone. Pick another drive and scan to see its junk.";
+            JunkSubText.Text = JunkIntro(drive.IsAll ? "all drives" : drive.Roots[0].TrimEnd('\\'));
             ShowResults(scan, junk, recs, tips);
             StatusText.Text = $"Scanned {(drive.IsAll ? "all drives" : drive.Roots[0])} in {scan.Elapsed.TotalSeconds:0.0} s.";
             WelcomeStatus.Text = $"Ready. {scan.Root.Files:N0} files checked on {(drive.IsAll ? $"{drive.Roots.Count} drives" : drive.Roots[0])}.";
@@ -325,7 +334,8 @@ public partial class MainWindow : Window
         RecGrid.ItemsSource = _recView;
         RecTotalText.Text = Fmt.Size(recs.Sum(r => r.Size));
         long lowRisk = recs.Where(r => r.Risk == Risk.Low).Sum(r => r.Size);
-        RecSubText.Text = $"{recs.Count} items · {Fmt.Size(lowRisk)} of it low risk.";
+        RecSubText.Text = recs.Count == 0 ? "Nothing stands out. Your files look tidy."
+            : $"{recs.Count:N0} {(recs.Count == 1 ? "item" : "items")} to look at" + (lowRisk > 0 ? $", {Fmt.Size(lowRisk)} of it low risk." : ".");
 
         RecCategoryBox.ItemsSource = new[] { AllItems }.Concat(recs.Select(r => r.Category).Distinct().OrderBy(c => c)).ToList();
         RecCategoryBox.SelectedIndex = 0;
@@ -339,18 +349,23 @@ public partial class MainWindow : Window
         {
             var sel = SelectedDrive;
             long total = 0, free = 0;
+            var each = new List<string>();
             foreach (var root in sel.Roots)
             {
                 var d = new DriveInfo(root);
                 if (!d.IsReady) continue;
                 total += d.TotalSize;
                 free += d.TotalFreeSpace;
+                each.Add($"{root.TrimEnd('\\')} {Fmt.Size(d.TotalFreeSpace)} free");
             }
             long used = total - free;
             DriveCardTitle.Text = sel.IsAll ? $"All {sel.Roots.Count} drives" : "Drive " + sel.Roots[0].TrimEnd('\\');
             DriveFreeText.Text = $"{Fmt.Size(free)} free";
             DriveBar.Value = total > 0 ? 100.0 * used / total : 0;
-            DriveUsedText.Text = $"{Fmt.Size(used)} used of {Fmt.Size(total)}";
+            // Same units as File Explorer (1 GB = 1024³ bytes). A combined total also lists each drive,
+            // since Explorer only ever shows one drive at a time.
+            DriveUsedText.Text = $"{Fmt.Size(used)} used of {Fmt.Size(total)}" +
+                                 (each.Count > 1 ? "\n" + string.Join("  ·  ", each) : "");
         }
         catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException)
         {
@@ -389,6 +404,32 @@ public partial class MainWindow : Window
     {
         if (Tree.SelectedItem is DirVm { Node: { IsVirtual: false } node })
             RemoveWithConfirm(new[] { new RemovalTarget(node.FullPath, true, node.Size, "Removed from Space Explorer") });
+    }
+
+    // A right-click acts on the folder under the mouse: select it first (a TreeView doesn't on its own),
+    // so the menu can never remove a different folder than the one you clicked.
+    private TreeViewItem? _treeRightClicked;
+
+    private void Tree_PreviewRightDown(object sender, MouseButtonEventArgs e)
+    {
+        _treeRightClicked = e.OriginalSource is DependencyObject src ? FindParent<TreeViewItem>(src) : null;
+        if (_treeRightClicked != null)
+        {
+            _treeRightClicked.IsSelected = true;
+            _treeRightClicked.Focus();
+        }
+    }
+
+    private void Tree_ContextMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        bool byMouse = e.CursorLeft >= 0;
+        if ((byMouse && _treeRightClicked == null) || Tree.SelectedItem is not DirVm d)
+        {
+            e.Handled = true; // right-click on empty space: nothing to act on
+            return;
+        }
+        _treeRightClicked = null;
+        TreeRemoveItem.IsEnabled = d.Node is { IsVirtual: false };
     }
 
     private void Map_RightClick(object sender, MouseButtonEventArgs e)
@@ -598,7 +639,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex) when (ex is Win32Exception or FileNotFoundException)
         {
-            MessageBox.Show(ex.Message, "Could not open File Explorer");
+            Dialog.Show(this, ex.Message, "Could not open File Explorer", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 

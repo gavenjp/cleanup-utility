@@ -39,6 +39,10 @@ Larger files and folders are scored 0–100 from:
 - **Safety checks at the moment of removal:** drives, main user folders, Windows and program folders, links, system files, the vault and the app itself can never be removed, whatever the scan said.
 - Emptying the Recycle Bin is the one permanent action. It is never pre-selected, it asks first, and Auto Clean skips it by default.
 
+### Tools
+- **Move to a new PC:** copies your Desktop, Documents, Pictures, Music, Videos, Downloads and any folders you add to a USB stick or external drive, with a checksum for every file. It also writes a checklist of the programs installed, since programs have to be reinstalled. On the new PC, **Load files onto this PC** puts each folder back in its place. Every file is checked against its checksum, files already there are skipped, and nothing is ever overwritten: a different file with the same name is kept beside the original, marked "(from OLD-PC)". OneDrive online-only files are left out instead of being downloaded.
+- **Format a drive** and **Make a bootable USB from an ISO** erase a drive, so they never offer the drive Windows runs from, the drive Reclaimer runs from, or internal drives. You must type the drive letter to confirm, and Windows asks for administrator approval. The drive is checked again just before it is touched. Linux-style ISOs are written as is and read back to check them. Windows ISOs get a FAT32 stick that starts on both new and older PCs, and an install.wim over 4 GB is split. Everything uses tools built into Windows (diskpart, DISM, bootsect), with no downloads.
+
 ### Looks
 - A welcome screen at every launch; the first scan runs behind it.
 - Light and dark themes, switched with the sun/moon button beside the app name (always visible). **Settings** also offers **Match Windows**, which follows your Windows setting live. Dropdowns, text boxes and scroll bars follow the theme.
@@ -61,7 +65,7 @@ dotnet publish src/CleanupUtility.App -c Release -r win-x64 --self-contained fal
 ```
 reclaimer-cli --verify-offline src/CleanupUtility.App/bin/Release/net8.0-windows   # proves no network access
 set CLEANUP_UTILITY_DATA=%TEMP%\cu-test
-reclaimer-cli --self-test %USERPROFILE%\cu-selftest                               # vault safety on throwaway files
+reclaimer-cli --self-test %USERPROFILE%\cu-selftest                               # vault, transfer and ISO-writer checks on throwaway files (erases no drive)
 reclaimer-cli C:\                                                                  # text report, deletes nothing
 ```
 

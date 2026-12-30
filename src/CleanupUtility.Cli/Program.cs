@@ -26,6 +26,7 @@ if (args[0] == "--quiet-read-test" && args.Length > 1)
 }
 
 if (args[0] == "--self-test" && args.Length > 1) return SelfTest.Run(args[1]);
+if (args[0] == "--ui-fixture" && args.Length > 1) return SelfTest.Fixture(args[1]);
 if (args[0] == "--verify-offline" && args.Length > 1) return OfflineCheck.Run(args[1]);
 if (args[0] == "--schedule-test")
 {

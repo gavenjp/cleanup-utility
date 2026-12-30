@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using System.Windows;
+using System.Windows.Controls;
 using CleanupUtility.Core;
 
 namespace CleanupUtility.App;
@@ -25,7 +26,7 @@ public partial class MainWindow
         var chosen = _junk.Where(j => j.Selected).Select(j => j.Finding.Rule).ToList();
         if (chosen.Count == 0) return;
         if (chosen.Any(r => r.Kind == JunkKind.RecycleBin) &&
-            MessageBox.Show(this, "Emptying the Recycle Bin is permanent and cannot be undone. Continue?",
+            Dialog.Show(this, "Emptying the Recycle Bin is permanent and cannot be undone. Continue?",
                 "Empty the Recycle Bin", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
             return;
         _ = CleanJunkAsync(chosen);
@@ -67,7 +68,7 @@ public partial class MainWindow
         var chosen = _recs.Where(r => r.Selected).ToList();
         if (chosen.Count == 0)
         {
-            MessageBox.Show(this, "Tick the items you want to remove first, or use \"Tick all low-risk\".", "Nothing ticked");
+            Dialog.Show(this, "Tick the items you want to remove first, or use \"Tick all low-risk\".", "Nothing ticked");
             return;
         }
         RemoveWithConfirm(chosen.Select(r => new RemovalTarget(r.Path, r.Rec.IsFolder, r.SizeBytes, r.Why)).ToList());
@@ -81,7 +82,7 @@ public partial class MainWindow
             var why = Safety.WhyNot(t.Path, t.IsFolder, _loc);
             if (why != null)
             {
-                MessageBox.Show(this, $"{t.Path}\n\nThis can't be removed: it is {why}.", "Protected", MessageBoxButton.OK, MessageBoxImage.Information);
+                Dialog.Show(this, $"{t.Path}\n\nThis can't be removed: it is {why}.", "Protected", MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
         }
@@ -90,7 +91,7 @@ public partial class MainWindow
         var what = targets.Count == 1 ? Path.GetFileName(targets[0].Path) : $"{targets.Count} items";
         var msg = $"Move {what}{(total > 0 ? $" ({Fmt.Size(total)})" : "")} to the undo vault?\n\n" +
                   $"You can restore {(targets.Count == 1 ? "it" : "them")} from Snapshots for {keep} days. After that {(targets.Count == 1 ? "it is" : "they are")} deleted for good.";
-        if (MessageBox.Show(this, msg, "Remove to vault", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK)
+        if (Dialog.Show(this, msg, "Remove to vault", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK)
             return;
         _ = RemoveAsync(targets, keep);
     }
@@ -113,7 +114,7 @@ public partial class MainWindow
             ApplyFileSearch();
             StatusText.Text = "Done. Sizes in Space Explorer update on the next scan.";
             if (outcome.Problems.Count > 0)
-                MessageBox.Show(this, string.Join("\n", outcome.Problems.Take(15)), "Some items were skipped");
+                Dialog.Show(this, string.Join("\n", outcome.Problems.Take(15)), "Some items were skipped");
         }
         catch (OperationCanceledException) { StatusText.Text = "Stopped. Anything already moved is in Snapshots."; }
         finally
@@ -160,15 +161,23 @@ public partial class MainWindow
 
     private void RefreshSnapshots()
     {
+        // Keep open drop-downs and the selected row open across a refresh (e.g. after restoring one item).
+        var old = SnapshotsGrid.ItemsSource as List<SnapshotVm>;
+        var open = old?.Where(v => v.IsExpanded).Select(v => v.Snap.Id).ToHashSet() ?? new HashSet<string>();
+        var selectedId = (SnapshotsGrid.SelectedItem as SnapshotVm)?.Snap.Id;
+
         var all = SnapshotStore.LoadAll();
-        SnapshotsGrid.ItemsSource = all.Select(s => new SnapshotVm(s)).ToList();
+        var vms = all.Select(s => new SnapshotVm(s) { IsExpanded = open.Contains(s.Id) }).ToList();
+        SnapshotsGrid.ItemsSource = vms;
+        SnapshotsGrid.SelectedItem = vms.FirstOrDefault(v => v.Snap.Id == selectedId);
         var live = all.Where(s => !s.Purged).ToList();
         long held = live.Sum(s => s.HeldInVault);
         VaultSizeText.Text = Fmt.Size(held);
         VaultDetailText.Text = live.Count == 0
             ? "Cleaned items wait here, compressed, until their keep period ends."
             : $"{live.Count} cleanups can be undone. The oldest expires {live.Min(s => s.PurgeAfterUtc).ToLocalTime():MMM d}.";
-        SnapshotsSubText.Text = $"Every cleanup is recorded here. Restore puts items back exactly where they were. The vault holds {Fmt.Size(held)}.";
+        SnapshotsSubText.Text = "Every cleanup, yours and Auto Clean's. Open one (the arrow, or double-click) to see what it removed " +
+                                $"and put back single files or folders where they were. The vault holds {Fmt.Size(held)}.";
     }
 
     private async void RestoreSnapshot_Click(object sender, RoutedEventArgs e)
@@ -176,31 +185,98 @@ public partial class MainWindow
         if (SnapshotsGrid.SelectedItem is not SnapshotVm vm) return;
         if (!vm.Snap.CanRestore)
         {
-            MessageBox.Show(this, "This cleanup has nothing left to restore.", "Restore");
+            Dialog.Show(this, "This cleanup has nothing left to restore.", "Restore");
             return;
         }
         await RestoreAsync(vm.Snap);
     }
 
+    /// <summary>Double-click a cleanup to open or close its drop-down (clicks inside the drop-down don't count).</summary>
     private void SnapshotsGrid_DoubleClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
     {
-        if (SnapshotsGrid.SelectedItem is not SnapshotVm vm) return;
-        var lines = vm.Snap.Items.Take(40).Select(i => $"{(i.Restored ? "[restored] " : "")}{Fmt.Size(i.Size),10}  {i.OriginalPath}");
-        var more = vm.Snap.Items.Count > 40 ? $"\n…and {vm.Snap.Items.Count - 40:N0} more (see the activity log)." : "";
-        MessageBox.Show(this, string.Join("\n", lines) + more, vm.Title);
+        if (e.OriginalSource is not DependencyObject src) return;
+        if (FindParent<System.Windows.Controls.Primitives.DataGridDetailsPresenter>(src) != null ||
+            FindParent<System.Windows.Controls.Primitives.ButtonBase>(src) != null) return;
+        if (FindParent<DataGridRow>(src)?.Item is SnapshotVm vm) vm.IsExpanded = !vm.IsExpanded;
     }
 
-    private async Task RestoreAsync(Snapshot snap)
+    private void SnapExpand_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not SnapshotVm vm) return;
+        SnapshotsGrid.SelectedItem = vm;
+        vm.IsExpanded = !vm.IsExpanded;
+    }
+
+    private void SnapTickAll_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not SnapshotVm vm) return;
+        var restorable = vm.Items.Where(i => i.CanRestore).ToList();
+        bool tick = restorable.Any(i => !i.Selected); // a second click clears the ticks
+        foreach (var i in restorable) i.Selected = tick;
+    }
+
+    private async void SnapRestoreTicked_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not SnapshotVm vm) return;
+        var ticked = vm.Items.Where(i => i.Selected && i.CanRestore).Select(i => i.Item).ToList();
+        if (ticked.Count == 0)
+        {
+            Dialog.Show(this, "Tick the files and folders you want back first, or use Restore on a single row.", "Nothing ticked");
+            return;
+        }
+        await RestoreAsync(vm.Snap, ticked);
+    }
+
+    private async void SnapItemRestore_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is SnapshotItemVm { CanRestore: true } i)
+            await RestoreAsync(i.Snap, new[] { i.Item });
+    }
+
+    private void SnapItemOpen_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is SnapshotItemVm i) Reveal(i.Item.OriginalPath, select: true);
+    }
+
+    /// <summary>The rows picked in the drop-down whose right-click menu was used.</summary>
+    private static List<SnapshotItemVm> MenuItems(object sender) =>
+        ((sender as MenuItem)?.Parent as ContextMenu)?.PlacementTarget is DataGrid g
+            ? g.SelectedItems.OfType<SnapshotItemVm>().ToList()
+            : new List<SnapshotItemVm>();
+
+    private async void SnapItemMenuRestore_Click(object sender, RoutedEventArgs e)
+    {
+        var picked = MenuItems(sender).Where(i => i.CanRestore).ToList();
+        if (picked.Count == 0)
+        {
+            Dialog.Show(this, "None of the selected items can be restored: they were already restored or deleted for good.", "Restore");
+            return;
+        }
+        await RestoreAsync(picked[0].Snap, picked.Select(i => i.Item).ToList());
+    }
+
+    private void SnapItemMenuOpen_Click(object sender, RoutedEventArgs e)
+    {
+        if (MenuItems(sender).FirstOrDefault() is { } i) Reveal(i.Item.OriginalPath, select: true);
+    }
+
+    private void SnapItemMenuCopy_Click(object sender, RoutedEventArgs e) =>
+        CopyPaths(MenuItems(sender).Select(i => i.Item.OriginalPath).ToList());
+
+    private async Task RestoreAsync(Snapshot snap, IReadOnlyList<SnapshotItem>? only = null)
     {
         if (_cts != null) return;
         _cts = new CancellationTokenSource();
         SetBusy(true);
         try
         {
-            StatusText.Text = $"Restoring \"{snap.Title}\"";
-            var r = await Task.Run(() => SnapshotStore.Restore(snap));
-            StatusText.Text = $"Restored {r.Restored:N0} items" + (r.Skipped > 0 ? $"; {r.Skipped:N0} skipped (already rebuilt by their app, or missing)." : ".");
-            if (r.Problems.Count > 0) MessageBox.Show(this, string.Join("\n", r.Problems.Take(15)), "Some items were not restored");
+            StatusText.Text = only == null ? $"Restoring \"{snap.Title}\""
+                : only.Count == 1 ? $"Restoring {Path.GetFileName(only[0].OriginalPath.TrimEnd('\\'))}"
+                : $"Restoring {only.Count:N0} items from \"{snap.Title}\"";
+            var r = await Task.Run(() => SnapshotStore.Restore(snap, only));
+            StatusText.Text = (r.Restored == 1 && only?.Count == 1 ? $"Restored {only[0].OriginalPath}" : $"Restored {r.Restored:N0} items") +
+                              (r.Skipped > 0 ? $"; {r.Skipped:N0} skipped (already rebuilt by their app, or missing)." : ".");
+            if (r.Problems.Count > 0) Dialog.Show(this, string.Join("\n", r.Problems.Take(15)), "Some items were not restored");
         }
         finally
         {
@@ -215,7 +291,7 @@ public partial class MainWindow
     private async void PurgeSnapshot_Click(object sender, RoutedEventArgs e)
     {
         if (SnapshotsGrid.SelectedItem is not SnapshotVm vm || vm.Snap.Purged) return;
-        if (MessageBox.Show(this, $"Delete \"{vm.Title}\" from the vault now? This frees {Fmt.Size(vm.Snap.HeldInVault)} but the cleanup can no longer be undone.",
+        if (Dialog.Show(this, $"Delete \"{vm.Title}\" from the vault now? This frees {Fmt.Size(vm.Snap.HeldInVault)} but the cleanup can no longer be undone.",
                 "Empty from vault", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
         await Task.Run(() => SnapshotStore.Purge(vm.Snap, "emptied by you"));
         ShowDrive();
@@ -240,7 +316,7 @@ public partial class MainWindow
             ? $"{when} at {HourText(_settings.ScheduleHour)}" +
               (_settings.LowSpaceGb > 0 ? $", and whenever free space drops below {_settings.LowSpaceGb} GB." : ".") +
               (_settings.LastAutoCleanUtc is { } t ? $" Last run {Fmt.Ago(t)}: {_settings.LastAutoCleanSummary}" : " Hasn't run yet.")
-            : "Cleans junk on a schedule and when space runs low. Everything stays undoable.";
+            : "Cleans junk for you on a schedule and when space runs low.";
     }
 
     // ---- Auto Clean: which drives it may clean --------------------------------------------
@@ -299,7 +375,7 @@ public partial class MainWindow
             : AutoCleanSchedule.Unregister(out error) || !AutoCleanSchedule.IsRegistered();
         if (!ok)
         {
-            MessageBox.Show(this, "Windows Task Scheduler refused the change:\n" + error, "Auto Clean");
+            Dialog.Show(this, "Windows Task Scheduler refused the change:\n" + error, "Auto Clean");
             _settings.AutoCleanEnabled = AutoCleanSchedule.IsRegistered();
         }
         _settings.Save();
@@ -310,7 +386,17 @@ public partial class MainWindow
 
     private static string HourText(int h) => DateTime.Today.AddHours(h).ToString("h tt");
 
+    /// <summary>True while the form is being filled in, so filling it doesn't count as the user changing it.</summary>
+    private bool _loadingForm;
+
     private void LoadSettingsIntoForm()
+    {
+        _loadingForm = true;
+        try { FillSettingsForm(); }
+        finally { _loadingForm = false; }
+    }
+
+    private void FillSettingsForm()
     {
         var s = _settings;
         if (SetTheme.ItemsSource == null) SetTheme.ItemsSource = new[] { "Match Windows", "Light", "Dark" };
@@ -324,7 +410,9 @@ public partial class MainWindow
         SetNotify.IsChecked = s.NotifyAfterAutoClean;
         SetAutoRecs.IsChecked = s.AutoRemoveRecommendations;
         SetAutoRecScore.Text = s.AutoRecommendationMinScore.ToString();
-        SetRules.ItemsSource = JunkCatalog.Rules.Select(r => new RuleToggleVm(r, !s.AutoSkipRules.Contains(r.Id))).ToList();
+        var rules = JunkCatalog.Rules.Select(r => new RuleToggleVm(r, !s.AutoSkipRules.Contains(r.Id))).ToList();
+        foreach (var r in rules) r.PropertyChanged += (_, _) => SaveSettingsFromForm();
+        SetRules.ItemsSource = rules;
         SetJunkKeep.Text = s.JunkKeepDays.ToString();
         SetRemovedKeep.Text = s.RemovedKeepDays.ToString();
         SetEmergency.Text = s.EmergencyFreeGb.ToString();
@@ -332,12 +420,20 @@ public partial class MainWindow
         RefreshAutoDrives();
     }
 
-    private void SaveSettings_Click(object sender, RoutedEventArgs e)
+    // Every setting saves as soon as it changes; there is no Save button.
+    private void Setting_Changed(object sender, RoutedEventArgs e) => SaveSettingsFromForm();
+
+    /// <summary>Shows the number that was actually kept (e.g. 0 days for removed files becomes 1).</summary>
+    private void SettingText_LostFocus(object sender, RoutedEventArgs e) => LoadSettingsIntoForm();
+
+    private void SaveSettingsFromForm()
     {
+        if (_loadingForm || SetSchedule is null or { SelectedIndex: < 0 }) return; // also fires while the window is being built
         static int Num(string text, int min, int max, int fallback) =>
             int.TryParse(text.Trim(), out var v) ? Math.Clamp(v, min, max) : fallback;
 
         var s = _settings;
+        var scheduleBefore = (s.AutoCleanEnabled, s.Schedule, s.ScheduleHour);
         s.Schedule = SetSchedule.SelectedIndex == 1 ? AutoSchedule.Weekly : AutoSchedule.Daily;
         s.ScheduleHour = Math.Max(0, SetHour.SelectedIndex);
         s.LowSpaceGb = Num(SetLowSpace.Text, 0, 10_000, s.LowSpaceGb);
@@ -350,9 +446,16 @@ public partial class MainWindow
         s.EmergencyFreeGb = Num(SetEmergency.Text, 0, 1000, s.EmergencyFreeGb);
         s.AutoCleanEnabled = SetAutoEnabled.IsChecked == true;
 
-        bool ok = ApplyAutoSchedule();
-        LoadSettingsIntoForm();
-        SettingsSavedText.Text = ok ? $"Saved {DateTime.Now:h:mm tt}." : "Saved, but Auto Clean could not be scheduled.";
+        // Only touch Windows Task Scheduler when something it uses changed.
+        if ((s.AutoCleanEnabled, s.Schedule, s.ScheduleHour) != scheduleBefore)
+        {
+            if (!ApplyAutoSchedule()) LoadSettingsIntoForm(); // shows Auto Clean as off again if Windows refused
+        }
+        else
+        {
+            s.Save();
+            RefreshAutoCard();
+        }
     }
 
     private void OpenDataFolder_Click(object sender, RoutedEventArgs e)
@@ -367,7 +470,7 @@ public partial class MainWindow
         var warn = live.Count > 0
             ? $"\n\nThe vault still holds {live.Count} cleanups that can be undone. Removing everything deletes them for good. To get them back first, restore them in Snapshots."
             : "";
-        if (MessageBox.Show(this,
+        if (Dialog.Show(this,
                 "This turns off Auto Clean, removes its scheduled task, and deletes the app's settings, snapshot lists, activity log and vault." + warn +
                 "\n\nThe app itself is a single file; delete it whenever you like. Continue?",
                 "Remove everything this app stored", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
@@ -380,6 +483,6 @@ public partial class MainWindow
         LoadSettingsIntoForm();
         RefreshAutoCard();
         RefreshSnapshots();
-        MessageBox.Show(this, "Done. Nothing from this app remains except the app file itself.", "Removed");
+        Dialog.Show(this, "Done. Nothing from this app remains except the app file itself.", "Removed");
     }
 }

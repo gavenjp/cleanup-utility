@@ -13,9 +13,28 @@ public partial class App : Application
         DispatcherUnhandledException += (_, ex) =>
         {
             ActivityLog.Write("Unexpected error: " + ex.Exception);
-            MessageBox.Show(ex.Exception.Message, "Reclaimer hit an unexpected error");
+            // Themed when possible; the stock box is the fallback if the themed one can't be drawn.
+            try
+            {
+                Dialog.Show(MainWindow, ex.Exception.Message, "Reclaimer hit an unexpected error",
+                    MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            catch (Exception)
+            {
+                MessageBox.Show(ex.Exception.Message, "Reclaimer hit an unexpected error");
+            }
             ex.Handled = true;
         };
+
+        // Tools page: the elevated copy that formats a drive or writes an ISO. No window; it reports
+        // through a status file next to the job file, and the main window shows the progress.
+        if (e.Args.Length == 2 && e.Args[0] == "--drive-job")
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            var job = e.Args[1];
+            Task.Run(() => DriveJobs.Run(job)).ContinueWith(t => Dispatcher.Invoke(() => Shutdown(t.IsCompletedSuccessfully ? t.Result : 1)));
+            return;
+        }
 
         if (e.Args.Contains("--auto"))
         {

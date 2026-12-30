@@ -16,6 +16,36 @@ internal static class SelfTest
         if (!ok) _fails++;
     }
 
+    /// <summary>
+    /// For UI tests: leaves one live cleanup in the vault (throwaway files only) so the Snapshots
+    /// drop-down has something to show and restore. Refuses to run against the real data folder.
+    /// </summary>
+    public static int Fixture(string scratch)
+    {
+        if (Environment.GetEnvironmentVariable("CLEANUP_UTILITY_DATA") is not { Length: > 0 })
+        {
+            Console.WriteLine("Set CLEANUP_UTILITY_DATA to a scratch folder first.");
+            return 2;
+        }
+        var area = Path.Combine(Path.GetFullPath(scratch), "ui-fixture");
+        if (Directory.Exists(area)) SafeDelete.Tree(area);
+        Directory.CreateDirectory(area);
+        var targets = new List<RemovalTarget>();
+        for (int i = 1; i <= 3; i++)
+        {
+            var f = Path.Combine(area, $"old-installer-{i}.msi");
+            File.WriteAllBytes(f, RandomNumberGenerator.GetBytes(200_000 * i));
+            targets.Add(new RemovalTarget(f, false, new FileInfo(f).Length, "fixture"));
+        }
+        var dir = Directory.CreateDirectory(Path.Combine(area, "old-build-output")).FullName;
+        for (int i = 0; i < 5; i++) File.WriteAllText(Path.Combine(dir, $"part{i}.obj"), new string('o', 50_000));
+        targets.Add(new RemovalTarget(dir, true, 250_000, "fixture"));
+        var r = Cleaner.Remove(targets, 14, SnapshotKind.Removal, "UI test: old installers and a build folder",
+            new KnownLocations(), null, CancellationToken.None);
+        Console.WriteLine($"fixture: {r.Done} items in the vault, snapshot {r.Snapshot.Id}, area {area}");
+        return r.Done == 4 ? 0 : 1;
+    }
+
     public static int Run(string scratch)
     {
         if (Environment.GetEnvironmentVariable("CLEANUP_UTILITY_DATA") is not { Length: > 0 })
@@ -81,6 +111,34 @@ internal static class SelfTest
         Check(Math.Abs((File.GetLastWriteTimeUtc(big) - oldTime).TotalSeconds) < 2, "modified date kept");
         Check((File.GetAttributes(big) & FileAttributes.Compressed) == 0, "restored file decompressed");
         Check((!junctions || Directory.Exists(link)) && File.Exists(sentinel), "junction restored, target intact");
+
+        Console.WriteLine("Restore one item at a time (Snapshots drop-down):");
+        var bigHash = hashes[Path.GetRelativePath(area, big)];
+        var three = Cleaner.Remove(new[]
+        {
+            new RemovalTarget(big, false, new FileInfo(big).Length, "test"),
+            new RemovalTarget(ro, false, 50_000, "test"),
+            new RemovalTarget(folder, true, 0, "test"),
+        }, 14, SnapshotKind.Removal, "self-test single", loc, null, CancellationToken.None);
+        var s3 = SnapshotStore.LoadAll().First(s => s.Id == three.Snapshot.Id);
+        long heldBefore = s3.HeldInVault;
+        var one = SnapshotStore.Restore(s3, new[] { s3.Items.First(i => i.OriginalPath == big) });
+        Check(one.Restored == 1 && File.Exists(big) && !File.Exists(ro) && !Directory.Exists(folder),
+            "restoring one file brings back only that file");
+        Check(Sha(big) == bigHash, "that file is byte-identical");
+        var s3b = SnapshotStore.LoadAll().First(s => s.Id == three.Snapshot.Id);
+        Check(s3b.Items.Count(i => i.Restored) == 1 && s3b.CanRestore, "snapshot remembers which item came back; the rest stay restorable");
+        Check(s3b.HeldInVault < heldBefore && s3b.HeldInVault > 0, $"in-vault size shrinks ({Fmt.Size(heldBefore)} -> {Fmt.Size(s3b.HeldInVault)})");
+        var again1 = SnapshotStore.Restore(s3b, new[] { s3b.Items.First(i => i.OriginalPath == big) });
+        Check(again1.Restored == 0 && File.Exists(big) && !File.Exists(FreeNameProbe(big)), "restoring the same item twice does nothing");
+        var folderItem = s3b.Items.First(i => i.OriginalPath == folder);
+        SnapshotStore.Restore(s3b, new[] { folderItem });
+        Check(Directory.Exists(folder) && !File.Exists(ro), "restoring one folder brings back only that folder");
+        SnapshotStore.Restore(s3b);
+        var after3 = HashTree(area);
+        Check(hashes.Count == after3.Count && hashes.All(kv => after3.TryGetValue(kv.Key, out var h) && h == kv.Value),
+            "restoring the rest leaves every file identical");
+        Check(SnapshotStore.LoadAll().First(s => s.Id == three.Snapshot.Id).Items.All(i => i.Restored), "all items marked restored");
 
         Console.WriteLine("Purge:");
         var again = Cleaner.Remove(new[] { new RemovalTarget(folder, true, 0, "test") }, 14, SnapshotKind.Removal,
@@ -174,6 +232,8 @@ internal static class SelfTest
         Check(Safety.WhyNot(AppPaths.LegacyDataDir, true, loc) != null || !Directory.Exists(AppPaths.LegacyDataDir),
               "old data folder protected");
 
+        ToolsChecks(root, junctions, outside, sentinel);
+
         foreach (var s in SnapshotStore.LoadAll().Where(s => !s.Purged)) SnapshotStore.Purge(s, "self-test cleanup");
         if (!driveVaultBefore)
             Check(!Directory.Exists(driveVault), "no empty vault folder left at the drive root");
@@ -183,6 +243,164 @@ internal static class SelfTest
         Console.WriteLine(_fails == 0 ? "ALL PASSED" : $"{_fails} FAILED");
         return _fails == 0 ? 0 : 1;
     }
+
+    /// <summary>Tools page: transfer round trip, image writing against plain memory, ISO detection, drive refusals. No drive is erased.</summary>
+    private static void ToolsChecks(string root, bool junctions, string outside, string sentinel)
+    {
+        Console.WriteLine("Move to a new PC (copy, then load):");
+        var src = Directory.CreateDirectory(Path.Combine(root, "old-pc", "Docs")).FullName;
+        Directory.CreateDirectory(Path.Combine(src, "Taxes", "2025"));
+        var files = new Dictionary<string, byte[]>
+        {
+            ["report.docx"] = RandomNumberGenerator.GetBytes(300_000),
+            [Path.Combine("Taxes", "2025", "return.pdf")] = RandomNumberGenerator.GetBytes(1_500_000),
+            [Path.Combine("Taxes", "notes.txt")] = System.Text.Encoding.UTF8.GetBytes("keep these"),
+            ["same.txt"] = System.Text.Encoding.UTF8.GetBytes("same on both PCs"),
+            ["clash.txt"] = System.Text.Encoding.UTF8.GetBytes("old PC version"),
+            ["empty.bin"] = Array.Empty<byte>(),
+        };
+        foreach (var (rel, data) in files) File.WriteAllBytes(Path.Combine(src, rel), data);
+        var oldWrite = new DateTime(2019, 5, 4, 3, 2, 0, DateTimeKind.Utc);
+        File.SetLastWriteTimeUtc(Path.Combine(src, "report.docx"), oldWrite);
+        File.WriteAllText(Path.Combine(src, "desktop.ini"), "[.ShellClassInfo]");
+        if (junctions) RunCmd($"mklink /J \"{Path.Combine(src, "link-outside")}\" \"{outside}\"");
+
+        var dest = Directory.CreateDirectory(Path.Combine(root, "usb")).FullName;
+        var folder = Transfer.Custom(src, Array.Empty<SourceFolder>());
+        Check(Transfer.WhyNotDestination(Path.Combine(src, "Taxes"), new[] { folder }) != null, "refuses to copy a folder into itself");
+        Check(Transfer.WhyNotDestination(@"\\server\share", new[] { folder }) != null, "refuses network folders");
+        Check(Transfer.WhyNotDestination(dest, new[] { folder }) == null, "accepts a separate folder");
+        var m0 = Transfer.Measure(src, CancellationToken.None);
+        Check(m0.Files == files.Count, $"measures {files.Count} files, skipping desktop.ini and junctions ({m0.Files})");
+
+        var progress = new TransferProgress();
+        var ex = Transfer.Export(new[] { folder }, dest, progress, CancellationToken.None);
+        Check(ex.Copied == files.Count && ex.Problems.Count == 0 && !ex.Cancelled, $"copied every file ({ex.Copied}; {string.Join(" | ", ex.Problems)})");
+        Check(progress.BytesDone == files.Values.Sum(v => (long)v.Length), "progress adds up to the total");
+        var manifest = Transfer.ReadManifest(ex.Folder);
+        Check(manifest is { Complete: true } && manifest.Files.Count == files.Count, "transfer.json written and complete");
+        Check(File.Exists(Path.Combine(ex.Folder, Transfer.ProgramsFileName)), "programs checklist written");
+        Check(manifest!.Programs.Count > 0, $"installed programs listed ({manifest.Programs.Count})");
+        var copyRoot = Path.Combine(ex.Folder, folder.Name);
+        Check(files.All(kv => File.Exists(Path.Combine(copyRoot, kv.Key)) && File.ReadAllBytes(Path.Combine(copyRoot, kv.Key)).AsSpan().SequenceEqual(kv.Value)),
+            "every copied byte matches");
+        Check(manifest.Files.All(f => f.H == Sha(Path.Combine(copyRoot, f.P))), "every checksum in transfer.json matches the copy");
+        Check(Math.Abs((File.GetLastWriteTimeUtc(Path.Combine(copyRoot, "report.docx")) - oldWrite).TotalSeconds) < 3, "modified date kept on the copy");
+        Check(!File.Exists(Path.Combine(copyRoot, "desktop.ini")) && !Directory.Exists(Path.Combine(copyRoot, "link-outside")),
+            "desktop.ini and folder shortcuts not carried");
+
+        Console.WriteLine("        load onto the new PC:");
+        var target = Directory.CreateDirectory(Path.Combine(root, "new-pc", "Documents")).FullName;
+        File.WriteAllBytes(Path.Combine(target, "same.txt"), files["same.txt"]);
+        File.WriteAllText(Path.Combine(target, "clash.txt"), "new PC version");
+        var im = Transfer.Import(ex.Folder, manifest, _ => target, new TransferProgress(), CancellationToken.None);
+        Check(im.Copied == files.Count - 1 && im.AlreadyThere == 1 && im.KeptBoth == 1 && im.Problems.Count == 0,
+            $"loaded {im.Copied}, already there {im.AlreadyThere}, kept both {im.KeptBoth} ({string.Join(" | ", im.Problems)})");
+        Check(File.ReadAllText(Path.Combine(target, "clash.txt")) == "new PC version", "a different file with the same name is never overwritten");
+        var kept = Path.Combine(target, $"clash (from {manifest.Computer}).txt");
+        Check(File.Exists(kept) && File.ReadAllText(kept) == "old PC version", "the old PC's version is kept beside it");
+        Check(files.Where(kv => kv.Key != "clash.txt").All(kv => File.ReadAllBytes(Path.Combine(target, kv.Key)).AsSpan().SequenceEqual(kv.Value)),
+            "every loaded byte matches the original");
+        Check(Math.Abs((File.GetLastWriteTimeUtc(Path.Combine(target, "report.docx")) - oldWrite).TotalSeconds) < 3, "modified date kept on the new PC");
+        var im2 = Transfer.Import(ex.Folder, manifest, _ => target, new TransferProgress(), CancellationToken.None);
+        Check(im2.Copied == 0 && im2.AlreadyThere == files.Count, "loading twice copies nothing new");
+        Check(Transfer.DefaultTarget(new TransferFolder { Key = "Custom", Name = "Docs" }, manifest).Contains($"From {manifest.Computer}"),
+            "added folders land in \"From <old PC>\"");
+        Check(Transfer.DefaultTarget(new TransferFolder { Key = "Documents", Name = "Documents" }, manifest) ==
+              Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Documents lands in this PC's Documents");
+
+        // Damage one file in the copy: it must be refused, not loaded.
+        var damaged = Path.Combine(copyRoot, "Taxes", "2025", "return.pdf");
+        var bytes = File.ReadAllBytes(damaged);
+        bytes[1000] ^= 0xFF;
+        File.WriteAllBytes(damaged, bytes);
+        var target2 = Directory.CreateDirectory(Path.Combine(root, "new-pc2")).FullName;
+        var im3 = Transfer.Import(ex.Folder, manifest, _ => target2, new TransferProgress(), CancellationToken.None);
+        Check(im3.Problems.Count == 1 && im3.Problems[0].Contains("damaged") && !File.Exists(Path.Combine(target2, "Taxes", "2025", "return.pdf")),
+            "a file damaged on the transfer drive is caught and not loaded");
+
+        using (var stop = new CancellationTokenSource())
+        {
+            stop.Cancel();
+            int before = Directory.GetDirectories(dest).Length;
+            var cut = Transfer.Export(new[] { folder }, dest, new TransferProgress(), stop.Token);
+            Check(cut.Cancelled && cut.Folder == "" && Directory.GetDirectories(dest).Length == before, "stopping before the copy starts leaves nothing behind");
+        }
+        Check(File.Exists(sentinel), "junction target untouched by the transfer");
+
+        Console.WriteLine("Write an ISO (into memory, not a drive):");
+        var img = Path.Combine(root, "test.img");
+        var imgBytes = RandomNumberGenerator.GetBytes((9 << 20) + 123); // not a whole number of sectors
+        File.WriteAllBytes(img, imgBytes);
+        var disk = new byte[10 << 20];
+        var order = new List<long>();
+        int ReadMem(long off, Span<byte> buf) { int n = (int)Math.Min(buf.Length, disk.Length - off); disk.AsSpan((int)off, n).CopyTo(buf); return n; }
+        var err = ImageWriter.Write(img, (off, data) => { order.Add(off); data.CopyTo(disk.AsSpan((int)off)); }, ReadMem,
+            512, null, () => false, verify: true);
+        Check(err == null, $"writes and checks the image ({err})");
+        Check(disk.AsSpan(0, imgBytes.Length).SequenceEqual(imgBytes), "every byte matches");
+        long padded = (imgBytes.Length + 511) / 512 * 512;
+        Check(disk.AsSpan(imgBytes.Length, (int)(padded - imgBytes.Length)).ToArray().All(b => b == 0), "last sector padded with zeros");
+        Check(order.Count > 1 && order[^1] == 0 && order.Take(order.Count - 1).All(o => o != 0), "partition table piece written last");
+        var bad = ImageWriter.Write(img, (off, data) => data.CopyTo(disk.AsSpan((int)off)),
+            (off, buf) => { int n = ReadMem(off, buf); if (off == 0) buf[5] ^= 1; return n; }, 512, null, () => false, verify: true);
+        Check(bad != null, "a bad read-back is reported");
+        var shortRead = ImageWriter.Write(img, (off, data) => { }, (off, buf) => 0, 512, null, () => false, verify: true);
+        Check(shortRead != null, "a drive smaller than it claims is reported");
+        bool threw = false;
+        try { ImageWriter.Write(img, (off, data) => { }, (off, buf) => buf.Length, 512, null, () => true, verify: true); }
+        catch (OperationCanceledException) { threw = true; }
+        Check(threw, "Stop works");
+
+        Console.WriteLine("ISO detection:");
+        byte[] Iso(bool mbr, string name)
+        {
+            var b = new byte[34 * 2048];
+            b[0x8000] = 1;
+            System.Text.Encoding.ASCII.GetBytes("CD001").CopyTo(b, 0x8001);
+            System.Text.Encoding.ASCII.GetBytes(name.PadRight(32)).CopyTo(b, 0x8000 + 40);
+            if (mbr) { b[510] = 0x55; b[511] = 0xAA; b[446 + 4] = 0x17; }
+            return b;
+        }
+        var hybrid = Path.Combine(root, "linux.iso");
+        File.WriteAllBytes(hybrid, Iso(true, "TEST_LINUX"));
+        var hi = IsoInfo.Inspect(hybrid);
+        Check(hi.IsIso && hi.IsHybrid && hi.Method == DriveJobKind.WriteIsoImage && hi.VolumeName == "TEST_LINUX", "Linux-style ISO written as is");
+        var winIso = Path.Combine(root, "windows.iso");
+        File.WriteAllBytes(winIso, Iso(false, "CCCOMA_X64FRE"));
+        var wi = IsoInfo.Inspect(winIso);
+        Check(wi.IsIso && !wi.IsHybrid && wi.Method == DriveJobKind.WriteIsoFiles, "Windows-style ISO gets its files copied");
+        var notIso = Path.Combine(root, "photo.iso");
+        File.WriteAllBytes(notIso, RandomNumberGenerator.GetBytes(80_000));
+        Check(!IsoInfo.Inspect(notIso).IsIso, "a file that isn't an ISO is spotted");
+
+        Console.WriteLine("Format choices:");
+        Check(!DriveJobs.FileSystemsFor(64L << 30).Contains("FAT32") && DriveJobs.FileSystemsFor(16L << 30).Contains("FAT32"),
+            "FAT32 offered only up to 32 GB");
+        var lbl = DriveJobs.CleanLabel("my stick: 2026/backup", "FAT32");
+        Check(lbl.Length <= 11 && lbl == lbl.ToUpperInvariant() && !lbl.Contains(':') && !lbl.Contains('/'), $"FAT32 name cleaned ({lbl})");
+        Check(DriveJobs.CleanLabel(new string('n', 40), "NTFS").Length == 32, "NTFS name capped at 32");
+
+        Console.WriteLine("Drive safety (read-only, nothing is erased):");
+        var list = RemovableDisks.List();
+        Console.WriteLine($"        {list.Count} plug-in drives: " + string.Join("; ", list.Select(c => $"{c.Describe()} {(c.Allowed ? "allowed" : "refused: " + c.WhyNot)}")));
+        int systemDisk = RemovableDisks.DiskOf(Environment.GetFolderPath(Environment.SpecialFolder.Windows));
+        int appDisk = RemovableDisks.DiskOf(Environment.ProcessPath);
+        Check(systemDisk >= 0 && list.All(c => c.DiskNumber != systemDisk || !c.Allowed), "the Windows disk is never offered");
+        Check(list.All(c => c.DiskNumber != appDisk || !c.Allowed), "the disk Reclaimer runs from is never offered");
+        Check(list.All(c => c.DiskNumber != RemovableDisks.DiskOf(AppPaths.DataDir) || !c.Allowed), "the disk with Reclaimer's data is never offered");
+        Check(RemovableDisks.Recheck(Path.GetPathRoot(Environment.SystemDirectory)!, systemDisk, 0) != null, "re-check refuses the Windows drive");
+        Check(RemovableDisks.Recheck(Path.GetPathRoot(Environment.ProcessPath!)!, appDisk, 0) != null, "re-check refuses the drive Reclaimer runs from");
+        Check(RemovableDisks.Recheck(@"Q:\", 42, 1) != null, "re-check refuses a drive that isn't there");
+        Check(DriveJobs.WhyNotIso(winIso, RemovableDisks.DiskOf(winIso)) != null, "refuses an ISO stored on the drive being erased");
+        Check(DriveJobs.WhyNotIso(Path.Combine(root, "missing.iso"), 99) != null, "refuses a missing ISO");
+    }
+
+    private static string Sha(string file) => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(file)));
+
+    /// <summary>The name a restore would pick if the original spot were taken.</summary>
+    private static string FreeNameProbe(string path) =>
+        Path.Combine(Path.GetDirectoryName(path)!, Path.GetFileNameWithoutExtension(path) + " (restored)" + Path.GetExtension(path));
 
     private static Dictionary<string, string> HashTree(string dir)
     {

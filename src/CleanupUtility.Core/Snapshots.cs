@@ -174,6 +174,10 @@ public static class SnapshotStore
             }
         }
 
+        // What the vault still holds for this cleanup (a partial restore shrinks it). Only when every
+        // vault drive is plugged in; otherwise the part on the missing drive can't be measured.
+        if (result.Restored > 0 && s.MissingDrives.Count == 0)
+            s.HeldInVault = s.VaultDirs.Where(Directory.Exists).Sum(SafeDelete.OnDiskSize);
         Save(s);
         ActivityLog.Write($"Restored {result.Restored} items from \"{s.Title}\" ({s.Id}); {result.Skipped} skipped.");
         return result;
