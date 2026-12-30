@@ -27,6 +27,8 @@ public sealed class RecommenderOptions
     public int MinDuplicateIdleDays { get; init; } = 7;
     public long MaxDuplicateBytesToHash { get; init; } = 64L << 30;
     public bool FindDuplicates { get; init; } = true;
+    /// <summary>Look in AppData for folders left by programs that are no longer installed.</summary>
+    public bool FindLeftoverFolders { get; init; } = true;
     public int MinScore { get; init; } = 35;
 }
 
@@ -98,6 +100,13 @@ public sealed class Recommender
 
         status?.Invoke("Looking for old build folders");
         WalkDevFolders(scan.Root, recs, ct);
+
+        if (_opt.FindLeftoverFolders)
+        {
+            status?.Invoke("Looking for folders left by uninstalled programs");
+            foreach (var r in LeftoverFolders.Find(scan.Root, LeftoverFolders.Roots(_loc), InstalledNames.Current(), _loc, _now, ct))
+                recs[r.Path] = r;
+        }
 
         return recs.Values
             .Where(r => r.Score >= _opt.MinScore)
@@ -351,10 +360,10 @@ public sealed class Recommender
         }
     }
 
-    private static int IdleBonus(double days) =>
+    internal static int IdleBonus(double days) =>
         days >= 730 ? 30 : days >= 365 ? 25 : days >= 180 ? 18 : days >= 90 ? 12 : 5;
 
     // 10 MB -> 8, 100 MB -> 16, 1 GB -> 24, capped at 25.
-    private static int SizeBonus(long bytes) =>
+    internal static int SizeBonus(long bytes) =>
         (int)Math.Min(25, Math.Log10(Math.Max(1.0, bytes / (double)(1 << 20))) * 8);
 }

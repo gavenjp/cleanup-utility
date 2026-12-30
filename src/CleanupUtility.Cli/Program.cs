@@ -28,6 +28,25 @@ if (args[0] == "--quiet-read-test" && args.Length > 1)
 if (args[0] == "--self-test" && args.Length > 1) return SelfTest.Run(args[1]);
 if (args[0] == "--ui-fixture" && args.Length > 1) return SelfTest.Fixture(args[1]);
 if (args[0] == "--verify-offline" && args.Length > 1) return OfflineCheck.Run(args[1]);
+if (args[0] == "--leftovers")
+{
+    // Read-only: every big top-level AppData folder and whether it looks left behind by an uninstall.
+    var loc0 = new KnownLocations();
+    var names = InstalledNames.Current();
+    Console.WriteLine($"{names.Count:N0} installed names");
+    foreach (var r0 in LeftoverFolders.Roots(loc0))
+    {
+        var s0 = new DiskScanner().Scan(r0, long.MaxValue, null, CancellationToken.None);
+        foreach (var c in s0.Root.Children.Where(c => c.Size >= LeftoverFolders.MinSize))
+        {
+            var why0 = (DateTime.UtcNow - c.NewestWriteUtc).TotalDays < LeftoverFolders.MinIdleDays
+                ? "changed recently; name " + (names.Matches(c.Name) ? "matches an installed program" : "matches nothing installed")
+                : LeftoverFolders.WhyKeep(c.FullPath, names, loc0, DateTime.UtcNow);
+            Console.WriteLine($"  {(why0 == null ? "LEFTOVER" : "keep    ")}  {Fmt.Size(c.Size),10}  {c.FullPath}{(why0 == null ? "" : "  (" + why0 + ")")}");
+        }
+    }
+    return 0;
+}
 if (args[0] == "--schedule-test")
 {
     // Registers the Auto Clean task, confirms Windows accepted it, then removes it again.
@@ -42,7 +61,7 @@ if (args[0] == "--schedule-test")
 var root = args[0];
 if (root.StartsWith("--"))
 {
-    Console.WriteLine($"Unknown option {root}. Options: <folder-or-drive> [--no-dupes] [--top N], --self-test <folder>, --verify-offline <build-folder>");
+    Console.WriteLine($"Unknown option {root}. Options: <folder-or-drive> [--no-dupes] [--top N], --self-test <folder>, --verify-offline <build-folder>, --leftovers");
     return 1;
 }
 bool dupes = !args.Contains("--no-dupes");

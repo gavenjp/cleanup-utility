@@ -232,6 +232,7 @@ internal static class SelfTest
         Check(Safety.WhyNot(AppPaths.LegacyDataDir, true, loc) != null || !Directory.Exists(AppPaths.LegacyDataDir),
               "old data folder protected");
 
+        LeftoverChecks(root, loc);
         ToolsChecks(root, junctions, outside, sentinel);
 
         foreach (var s in SnapshotStore.LoadAll().Where(s => !s.Purged)) SnapshotStore.Purge(s, "self-test cleanup");
@@ -242,6 +243,120 @@ internal static class SelfTest
 
         Console.WriteLine(_fails == 0 ? "ALL PASSED" : $"{_fails} FAILED");
         return _fails == 0 ? 0 : 1;
+    }
+
+    /// <summary>Sets every file and folder under <paramref name="dir"/> (and the folder itself) to <paramref name="days"/> ago.</summary>
+    private static void MakeOld(string dir, int days)
+    {
+        var t = DateTime.UtcNow.AddDays(-days);
+        foreach (var f in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories))
+        {
+            File.SetCreationTimeUtc(f, t);
+            File.SetLastWriteTimeUtc(f, t);
+        }
+        foreach (var d in Directory.EnumerateDirectories(dir, "*", SearchOption.AllDirectories).Reverse().Append(dir))
+        {
+            Directory.SetCreationTimeUtc(d, t);
+            Directory.SetLastWriteTimeUtc(d, t);
+        }
+    }
+
+    private static void BigFile(string path, long bytes)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        using var fs = File.Create(path);
+        fs.SetLength(bytes);
+    }
+
+    /// <summary>Folders left by uninstalled programs: a fake AppData for the finder, and throwaway folders in the real one for Safety.</summary>
+    private static void LeftoverChecks(string root, KnownLocations loc)
+    {
+        Console.WriteLine("Leftover folders from uninstalled programs:");
+        var installed = InstalledNames.From(new[] { "Mozilla Firefox", "Microsoft Visual Studio Code", "OBS Studio", "Blender" });
+        Check(installed.Matches("Mozilla") && installed.Matches("Code") && installed.Matches("obs-studio"),
+              "names of installed programs match their folders");
+        Check(installed.Matches("Blender Foundation"), "a folder named after an installed program plus more still matches");
+        Check(installed.Matches("vlc"), "names of three letters or fewer always count as installed");
+        Check(!installed.Matches("OldPhotoEditor"), "an unknown name doesn't match");
+
+        var fake = Path.Combine(root, "fake-appdata");
+        var roaming = Path.Combine(fake, "Roaming");
+        var local = Path.Combine(fake, "Local");
+        var roots = new[] { roaming, local };
+        long big = 60L << 20;
+        BigFile(Path.Combine(roaming, "OldPhotoEditor", "cache", "thumbs.bin"), big);
+        BigFile(Path.Combine(local, "Mozilla", "profile.bin"), big);
+        BigFile(Path.Combine(local, "RecentlyUsedThing", "cache.bin"), big);
+        BigFile(Path.Combine(local, "PortableTool", "data.bin"), big);
+        File.WriteAllText(Path.Combine(local, "PortableTool", "tool.exe"), "MZ");
+        BigFile(Path.Combine(local, "TinyOldThing", "a.bin"), 1L << 20);
+        BigFile(Path.Combine(local, "Microsoft", "old.bin"), big);
+        BigFile(Path.Combine(roaming, "SomeVendor", "OldGame", "save.bin"), big);
+        MakeOld(fake, 400);
+        File.SetLastWriteTimeUtc(Path.Combine(local, "RecentlyUsedThing", "cache.bin"), DateTime.UtcNow.AddDays(-3));
+
+        var now = DateTime.UtcNow;
+        string? Why(string p) => LeftoverFolders.WhyKeep(p, installed, loc, now, roots);
+        Check(Why(Path.Combine(roaming, "OldPhotoEditor")) == null, "an old folder no installed program uses looks left over");
+        Check(Why(Path.Combine(local, "Mozilla")) != null, $"kept: folder of an installed program ({Why(Path.Combine(local, "Mozilla"))})");
+        Check(Why(Path.Combine(local, "RecentlyUsedThing")) != null, $"kept: something in it changed this week ({Why(Path.Combine(local, "RecentlyUsedThing"))})");
+        Check(Why(Path.Combine(local, "PortableTool")) != null, $"kept: it holds a program ({Why(Path.Combine(local, "PortableTool"))})");
+        Check(Why(Path.Combine(local, "Microsoft")) != null, $"kept: Windows' own folder ({Why(Path.Combine(local, "Microsoft"))})");
+        Check(Why(Path.Combine(roaming, "SomeVendor", "OldGame")) != null, "kept: only top-level AppData folders are considered");
+        Check(Why(fake) != null && Why(roaming) != null, "kept: AppData and Roaming themselves");
+
+        var scan = new DiskScanner().Scan(fake, 1L << 20, null, CancellationToken.None);
+        var found = LeftoverFolders.Find(scan.Root, roots, installed, loc, now, CancellationToken.None);
+        Check(found.Count == 2 && found.Any(r => r.Path.EndsWith(@"\OldPhotoEditor", StringComparison.OrdinalIgnoreCase))
+              && found.Any(r => r.Path.EndsWith(@"\SomeVendor", StringComparison.OrdinalIgnoreCase)),
+              $"finder lists OldPhotoEditor and SomeVendor, nothing else ({string.Join(", ", found.Select(r => Path.GetFileName(r.Path)))})");
+        Check(found.All(r => r.Risk == Risk.Medium && r.Category == LeftoverFolders.Category && r.IsFolder),
+              "always medium risk, so Auto Clean never takes them");
+        Check(found.All(r => r.Score >= new RecommenderOptions().MinScore), "scores high enough to be listed");
+
+        // Real AppData: only throwaway folders made here are ever allowed, and nothing is removed.
+        var realLocal = Path.Combine(loc.AppData, "Local");
+        Check(Safety.WhyNot(realLocal, true, loc) != null, "refuses AppData\\Local itself");
+        Check(Safety.WhyNot(Path.Combine(loc.AppData, "Roaming"), true, loc) != null, "refuses AppData\\Roaming itself");
+        if (Directory.Exists(Path.Combine(realLocal, "Microsoft")))
+            Check(Safety.WhyNot(Path.Combine(realLocal, "Microsoft"), true, loc) != null, "refuses AppData\\Local\\Microsoft");
+        var probe = Path.Combine(realLocal, "Zqxv Remnant Probe " + Guid.NewGuid().ToString("N")[..6]);
+        try
+        {
+            File.WriteAllText(Path.Combine(Directory.CreateDirectory(Path.Combine(probe, "cache")).FullName, "old.dat"), "x");
+            MakeOld(probe, 400);
+            Check(Safety.WhyNot(probe, true, loc) == null, $"allows an old, unused AppData folder ({Safety.WhyNot(probe, true, loc)})");
+            Check(Safety.WhyNot(Path.Combine(probe, "cache"), true, loc) != null, "still refuses a folder deeper inside it");
+            Check(Safety.WhyNot(Path.Combine(probe, "cache", "old.dat"), false, loc) != null, "still refuses a single file in AppData");
+
+            bool vaultOnThisDrive = string.Equals(Path.GetPathRoot(AppPaths.DataDir), Path.GetPathRoot(probe), StringComparison.OrdinalIgnoreCase);
+            if (vaultOnThisDrive)
+            {
+                var moved = Cleaner.Remove(new[] { new RemovalTarget(probe, true, 1, "test") }, 14, SnapshotKind.Removal,
+                    "self-test leftover", loc, null, CancellationToken.None);
+                Check(moved.Done == 1 && !Directory.Exists(probe), $"moves it to the vault ({string.Join(" | ", moved.Problems)})");
+                var back = SnapshotStore.Restore(SnapshotStore.LoadAll().First(s => s.Id == moved.Snapshot.Id));
+                Check(back.Restored == 1 && File.ReadAllText(Path.Combine(probe, "cache", "old.dat")) == "x", "undo puts it back intact");
+                MakeOld(probe, 400);
+            }
+            else Console.WriteLine("  SKIP  vault round trip for AppData (the test data folder is on another drive)");
+
+            File.WriteAllText(Path.Combine(probe, "app.exe"), "MZ");
+            MakeOld(probe, 400);
+            Check(Safety.WhyNot(probe, true, loc) != null, "refuses it once it holds a program file");
+            File.Delete(Path.Combine(probe, "app.exe"));
+            File.WriteAllText(Path.Combine(probe, "cache", "new.dat"), "y");
+            Check(Safety.WhyNot(probe, true, loc) != null, "refuses it once something in it changes");
+        }
+        finally
+        {
+            if (Directory.Exists(probe)) SafeDelete.Tree(probe);
+        }
+        Check(!Directory.Exists(probe), "throwaway AppData folder cleaned up");
+
+        var real = InstalledNames.Current();
+        Console.WriteLine($"        {real.Count:N0} installed names found on this PC");
+        Check(real.Count > 20, "reads what is installed on this PC");
     }
 
     /// <summary>Tools page: transfer round trip, image writing against plain memory, ISO detection, drive refusals. No drive is erased.</summary>

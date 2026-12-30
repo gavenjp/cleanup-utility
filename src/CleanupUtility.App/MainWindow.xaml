@@ -180,7 +180,7 @@
                   <StackPanel Grid.Column="2">
                     <TextBlock Text="Recommendations" FontWeight="SemiBold" Foreground="{DynamicResource Warn}"/>
                     <TextBlock Style="{StaticResource SubText}" TextWrapping="Wrap" Margin="0,2,0,0"
-                               Text="Your own files that look unneeded: old installers, duplicates, leftover logs and backups, stale build folders. These don't come back on their own, so nothing goes until you tick it."/>
+                               Text="Your own files that look unneeded: old installers, duplicates, leftover logs and backups, stale build folders, folders left by programs you uninstalled. These don't come back on their own, so nothing goes until you tick it."/>
                   </StackPanel>
                   <StackPanel Grid.Column="4">
                     <TextBlock Text="Auto Clean" FontWeight="SemiBold" Foreground="{DynamicResource Accent}"/>
@@ -407,7 +407,7 @@
                 </DataGridTemplateColumn.CellTemplate>
               </DataGridTemplateColumn>
               <DataGridTextColumn Header="Size" Binding="{Binding SizeText}" SortMemberPath="SizeBytes" Width="85" IsReadOnly="True"/>
-              <DataGridTextColumn Header="Type" Binding="{Binding Category}" Width="130" IsReadOnly="True"/>
+              <DataGridTextColumn Header="Type" Binding="{Binding Category}" Width="165" IsReadOnly="True"/>
               <DataGridTextColumn Header="Last used" Binding="{Binding LastUsedText}" SortMemberPath="LastUsedUtc" Width="110" IsReadOnly="True"/>
               <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="2*" IsReadOnly="True"/>
               <DataGridTemplateColumn Width="34" CanUserSort="False">

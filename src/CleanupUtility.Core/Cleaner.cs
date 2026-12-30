@@ -37,7 +37,11 @@ public static class Safety
         if (full.StartsWith(@"\\", StringComparison.Ordinal)) return "network paths are not supported";
         if (KnownLocations.Norm(full).Length <= 3) return "a whole drive";
         if (loc.IsBoundary(full)) return "a main user folder";
-        if (loc.IsProtectedSystem(full)) return "a Windows or program folder";
+        // The one exception inside AppData: a program's own folder that still looks left behind by an
+        // uninstall (nothing installed by that name, untouched for months, no program files in it).
+        if (loc.IsProtectedSystem(full)
+            && !(isFolder && LeftoverFolders.IsRemovableLeftover(full, loc)))
+            return "a Windows or program folder";
         if (KnownLocations.IsUnder(full, AppPaths.DataDir) || KnownLocations.IsUnder(full, AppPaths.LegacyDataDir))
             return "this app's own data";
         if (full.Contains(@"\" + AppPaths.OtherDriveVaultName, StringComparison.OrdinalIgnoreCase)) return "the vault";

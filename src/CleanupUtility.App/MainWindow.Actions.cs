@@ -74,18 +74,30 @@ public partial class MainWindow
         RemoveWithConfirm(chosen.Select(r => new RemovalTarget(r.Path, r.Rec.IsFolder, r.SizeBytes, r.Why)).ToList());
     }
 
-    private void RemoveWithConfirm(IReadOnlyList<RemovalTarget> targets)
+    private bool _checkingRemoval;
+
+    private async void RemoveWithConfirm(IReadOnlyList<RemovalTarget> targets)
     {
-        if (_cts != null || targets.Count == 0) return;
-        foreach (var t in targets)
+        if (_cts != null || _checkingRemoval || targets.Count == 0) return;
+        // Off the UI thread: checking a leftover AppData folder looks through everything in it.
+        _checkingRemoval = true;
+        (RemovalTarget Target, string Why)? blocked;
+        try
         {
-            var why = Safety.WhyNot(t.Path, t.IsFolder, _loc);
-            if (why != null)
+            blocked = await Task.Run(() =>
             {
-                Dialog.Show(this, $"{t.Path}\n\nThis can't be removed: it is {why}.", "Protected", MessageBoxButton.OK, MessageBoxImage.Information);
-                return;
-            }
+                foreach (var t in targets)
+                    if (Safety.WhyNot(t.Path, t.IsFolder, _loc) is { } w) return ((RemovalTarget, string)?)(t, w);
+                return null;
+            });
         }
+        finally { _checkingRemoval = false; }
+        if (blocked is { } b)
+        {
+            Dialog.Show(this, $"{b.Target.Path}\n\nThis can't be removed: it is {b.Why}.", "Protected", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        if (_cts != null) return;
         long total = targets.Sum(t => t.Size);
         int keep = Math.Max(1, _settings.RemovedKeepDays);
         var what = targets.Count == 1 ? Path.GetFileName(targets[0].Path) : $"{targets.Count} items";
