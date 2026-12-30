@@ -213,6 +213,10 @@ public static class LeftoverFolders
         "go", "go-build", "Composer", "node-gyp", "ms-playwright", "electron", "electron-builder", "uv", "deno", "bun",
         "dotnet", "Docker", "Godot", "gh", "GitHub CLI", "Git", "Claude", "claude-cli-nodejs", "AnthropicClaude",
         "Reclaimer", "CleanupUtility",
+        // Web browsers and their makers: never touched, even after the browser is uninstalled (bookmarks and passwords live here)
+        "Google", "Chromium", "Mozilla", "BraveSoftware", "Opera Software", "Vivaldi", "Yandex", "Waterfox", "LibreWolf",
+        "Thorium", "Floorp", "Arc", "The Browser Company", "Comodo", "Maxthon", "Torch", "CentBrowser", "Epic Privacy Browser",
+        "Tor Browser", "DuckDuckGo", "Ghostery", "Zen", "Mullvad", "Pale Moon", "Moonchild Productions", "SeaMonkey", "Iridium",
     };
 
     public static string Normalize(string s)

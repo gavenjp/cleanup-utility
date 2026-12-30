@@ -493,11 +493,6 @@ public partial class MainWindow : Window
         FilesGrid.ItemsSource = files.Take(MaxFileRows).Select(f => new FileVm(f, usage)).ToList();
     }
 
-    private void FilesGrid_DoubleClick(object sender, MouseButtonEventArgs e)
-    {
-        if (e.OriginalSource is DependencyObject d && FindParent<System.Windows.Controls.Primitives.ButtonBase>(d) != null) return;
-        if (FilesGrid.SelectedItem is FileVm f) Reveal(f.Path, select: true);
-    }
 
     private void FilesShow_Click(object sender, RoutedEventArgs e)
     {
@@ -542,12 +537,6 @@ public partial class MainWindow : Window
         RecSelectedText.Text = $"{recs.Count} ticked · {Fmt.Size(recs.Sum(r => r.SizeBytes))}";
     }
 
-    private void RecGrid_DoubleClick(object sender, MouseButtonEventArgs e)
-    {
-        // Double-clicking the tick box or the folder button already does its own thing.
-        if (e.OriginalSource is DependencyObject d && FindParent<System.Windows.Controls.Primitives.ButtonBase>(d) != null) return;
-        if (RecGrid.SelectedItem is RecVm r) Reveal(r.Path, select: true);
-    }
 
     private void RecOpenLocation_Click(object sender, RoutedEventArgs e)
     {

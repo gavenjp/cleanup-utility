@@ -37,15 +37,10 @@ public sealed class JunkFinding
 
 public static class JunkCatalog
 {
-    private const string Chromium = @"%LOCALAPPDATA%\{0}\User Data\*\{1}";
-
-    private static string[] ChromiumCaches(string vendorPath) => new[]
-    {
-        string.Format(Chromium, vendorPath, "Cache"),
-        string.Format(Chromium, vendorPath, "Code Cache"),
-        string.Format(Chromium, vendorPath, "GPUCache"),
-    };
-
+    /// <summary>
+    /// Web browsers are never touched: no rule points into a browser's folders or its updater
+    /// (the user's choice; browsers manage their own caches). The self-test checks this.
+    /// </summary>
     public static readonly IReadOnlyList<JunkRule> Rules = new JunkRule[]
     {
         new("recycle-bin", "Recycle Bin", "System", "Files you already deleted.",
@@ -75,14 +70,6 @@ public static class JunkCatalog
                 @"%LOCALAPPDATA%\AMD\DxCache", @"%LOCALAPPDATA%\AMD\DxcCache", @"%LOCALAPPDATA%\AMD\GLCache",
                 @"%LOCALAPPDATA%\Intel\ShaderCache", @"%USERPROFILE%\AppData\LocalLow\Intel\ShaderCache",
             }),
-        new("chrome-cache", "Chrome cache", "Browsers", "Saved copies of web pages and scripts.",
-            ChromiumCaches(@"Google\Chrome")),
-        new("edge-cache", "Edge cache", "Browsers", "Saved copies of web pages and scripts.",
-            ChromiumCaches(@"Microsoft\Edge")),
-        new("brave-cache", "Brave cache", "Browsers", "Saved copies of web pages and scripts.",
-            ChromiumCaches(@"BraveSoftware\Brave-Browser")),
-        new("firefox-cache", "Firefox cache", "Browsers", "Saved copies of web pages and scripts.",
-            new[] { @"%LOCALAPPDATA%\Mozilla\Firefox\Profiles\*\cache2" }),
         new("app-caches", "App caches (VS Code, Discord, Slack, Teams)", "Apps", "Web caches inside desktop apps.",
             new[]
             {
@@ -101,9 +88,6 @@ public static class JunkCatalog
                 @"%APPDATA%\Apple Computer\iTunes\iPod Software Updates",
             },
             MinAgeHours: 7 * 24),
-        new("google-updater", "Google updater downloads", "Apps", "Installers Google's updater already used.",
-            new[] { @"%ProgramFiles(x86)%\Google\GoogleUpdater\crx_cache", @"%ProgramFiles%\Google\GoogleUpdater\crx_cache" },
-            NeedsAdmin: true, MinAgeHours: 7 * 24),
         new("removable-mac", "Mac leftovers on USB drives", "USB drives",
             "Trash and search-index folders a Mac leaves on USB drives. Windows never uses them.",
             new[] { @"{removable}\.Trashes", @"{removable}\.Spotlight-V100", @"{removable}\.fseventsd", @"{removable}\.TemporaryItems" },
@@ -234,7 +218,7 @@ public static class JunkScanner
     }
 }
 
-/// <summary>Expands rule patterns like %LOCALAPPDATA%\Google\Chrome\User Data\*\Cache.</summary>
+/// <summary>Expands rule patterns like %APPDATA%\Code\Cache or {removable}\.Trashes.</summary>
 public static class PathPattern
 {
     public const string RemovableToken = "{removable}";

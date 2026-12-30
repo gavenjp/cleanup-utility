@@ -288,7 +288,7 @@
               <TextBox x:Name="FileSearch" Width="320" HorizontalAlignment="Left" Padding="4" TextChanged="FileSearch_Changed"/>
             </DockPanel>
           </StackPanel>
-          <DataGrid x:Name="FilesGrid" MouseDoubleClick="FilesGrid_DoubleClick">
+          <DataGrid x:Name="FilesGrid">
             <DataGrid.Columns>
               <DataGridTextColumn Header="Size" Binding="{Binding SizeText}" SortMemberPath="SizeBytes" Width="90" IsReadOnly="True"/>
               <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="2*" IsReadOnly="True"/>
@@ -351,7 +351,15 @@
           </DockPanel>
           <DataGrid x:Name="JunkGrid">
             <DataGrid.Columns>
-              <DataGridCheckBoxColumn Binding="{Binding Selected, UpdateSourceTrigger=PropertyChanged}" Width="36"/>
+              <!-- A real CheckBox, not DataGridCheckBoxColumn: that one needs the row selected first, so the first click only selected the line. -->
+              <DataGridTemplateColumn Width="36" CanUserSort="False">
+                <DataGridTemplateColumn.CellTemplate>
+                  <DataTemplate>
+                    <CheckBox IsChecked="{Binding Selected, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center"
+                              AutomationProperties.Name="Tick"/>
+                  </DataTemplate>
+                </DataGridTemplateColumn.CellTemplate>
+              </DataGridTemplateColumn>
               <DataGridTextColumn Header="What" Binding="{Binding Name}" Width="2*" IsReadOnly="True"/>
               <DataGridTextColumn Header="Type" Binding="{Binding Category}" Width="100" IsReadOnly="True"/>
               <DataGridTextColumn Header="Size" Binding="{Binding SizeText}" SortMemberPath="SizeBytes" Width="90" IsReadOnly="True"/>
@@ -387,9 +395,17 @@
                     Style="{StaticResource PrimaryButton}" Click="RemoveRecs_Click" IsEnabled="False"/>
             <TextBlock x:Name="RecSelectedText" VerticalAlignment="Center" Style="{StaticResource SubText}"/>
           </DockPanel>
-          <DataGrid x:Name="RecGrid" MouseDoubleClick="RecGrid_DoubleClick">
+          <DataGrid x:Name="RecGrid">
             <DataGrid.Columns>
-              <DataGridCheckBoxColumn Binding="{Binding Selected, UpdateSourceTrigger=PropertyChanged}" Width="36"/>
+              <!-- A real CheckBox, not DataGridCheckBoxColumn: that one needs the row selected first, so the first click only selected the line. -->
+              <DataGridTemplateColumn Width="36" CanUserSort="False">
+                <DataGridTemplateColumn.CellTemplate>
+                  <DataTemplate>
+                    <CheckBox IsChecked="{Binding Selected, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center"
+                              AutomationProperties.Name="Tick"/>
+                  </DataTemplate>
+                </DataGridTemplateColumn.CellTemplate>
+              </DataGridTemplateColumn>
               <DataGridTextColumn Header="Score" Binding="{Binding Score}" Width="60" IsReadOnly="True"/>
               <DataGridTemplateColumn Header="Risk" SortMemberPath="RiskOrder" Width="70">
                 <DataGridTemplateColumn.CellTemplate>

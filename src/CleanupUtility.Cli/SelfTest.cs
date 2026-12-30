@@ -354,6 +354,25 @@ internal static class SelfTest
         }
         Check(!Directory.Exists(probe), "throwaway AppData folder cleaned up");
 
+        Console.WriteLine("Web browsers are never touched:");
+        var browserMarks = new[] { @"\Google\", @"\Microsoft\Edge", "Mozilla", "Firefox", "Chrome", "Chromium", "BraveSoftware",
+                                   "Opera", "Vivaldi", "Yandex", "GoogleUpdater" };
+        var touching = JunkCatalog.Rules.Where(r => r.Category == "Browsers"
+            || r.Patterns.Any(p => browserMarks.Any(m => p.Contains(m, StringComparison.OrdinalIgnoreCase)))).Select(r => r.Id).ToList();
+        Check(touching.Count == 0, $"no junk rule points into a browser ({string.Join(", ", touching)})");
+        var resolved = JunkScanner.Resolve(JunkCatalog.Rules).SelectMany(r => r.Roots)
+            .Where(p => browserMarks.Any(m => p.Contains(m, StringComparison.OrdinalIgnoreCase))).ToList();
+        Check(resolved.Count == 0, $"no junk folder on this PC is a browser folder ({string.Join(", ", resolved.Take(3))})");
+        var nothingInstalled = InstalledNames.From(Array.Empty<string>());
+        foreach (var b in new[] { "Google", "Mozilla", "BraveSoftware", "Opera Software", "Vivaldi", "Chromium" })
+        {
+            var dir = Path.Combine(local, b);
+            BigFile(Path.Combine(dir, "User Data", "Default", "Bookmarks"), big);
+            MakeOld(dir, 400);
+            Check(LeftoverFolders.WhyKeep(dir, nothingInstalled, loc, now, roots) != null,
+                  $"kept: {b}, even with no browser installed");
+        }
+
         var real = InstalledNames.Current();
         Console.WriteLine($"        {real.Count:N0} installed names found on this PC");
         Check(real.Count > 20, "reads what is installed on this PC");
