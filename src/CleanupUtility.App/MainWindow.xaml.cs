@@ -519,9 +519,22 @@ public partial class MainWindow : Window
 
     private void RecFilter_Changed(object sender, SelectionChangedEventArgs e) => _recView?.Refresh();
 
+    // The tick buttons act only on the rows the Type and Risk filters show, so nothing hidden gets ticked.
+    private IEnumerable<RecVm> ShownRecs() => _recView?.Cast<RecVm>().ToList() ?? (IEnumerable<RecVm>)_recs;
+
     private void SelectLowRisk_Click(object sender, RoutedEventArgs e)
     {
-        foreach (var r in _recs.Where(r => r.Rec.Risk == Risk.Low)) r.Selected = true;
+        foreach (var r in ShownRecs().Where(r => r.Rec.Risk == Risk.Low)) r.Selected = true;
+    }
+
+    private void SelectHighRisk_Click(object sender, RoutedEventArgs e)
+    {
+        foreach (var r in ShownRecs().Where(r => r.Rec.Risk == Risk.High)) r.Selected = true;
+    }
+
+    private void SelectAllRecs_Click(object sender, RoutedEventArgs e)
+    {
+        foreach (var r in ShownRecs()) r.Selected = true;
     }
 
     private void ClearRecs_Click(object sender, RoutedEventArgs e)

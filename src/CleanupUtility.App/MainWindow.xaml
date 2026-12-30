@@ -386,7 +386,12 @@
               <ComboBox x:Name="RecCategoryBox" Width="190" SelectionChanged="RecFilter_Changed"/>
               <TextBlock Text="Risk" VerticalAlignment="Center" Margin="18,0,8,0" Foreground="{DynamicResource Sub}"/>
               <ComboBox x:Name="RecRiskBox" Width="140" SelectionChanged="RecFilter_Changed"/>
-              <Button Content="Tick all low-risk" Margin="18,0,0,0" Click="SelectLowRisk_Click"/>
+              <Button Content="Tick all low-risk" Margin="18,0,0,0" Click="SelectLowRisk_Click"
+                      ToolTip="Ticks every low-risk item shown in the list"/>
+              <Button Content="Tick all high-risk" Margin="8,0,0,0" Click="SelectHighRisk_Click"
+                      ToolTip="Ticks every high-risk item shown in the list. Check them before removing."/>
+              <Button Content="Tick all" Margin="8,0,0,0" Click="SelectAllRecs_Click"
+                      ToolTip="Ticks everything shown in the list"/>
               <Button Content="Clear ticks" Margin="8,0,0,0" Click="ClearRecs_Click"/>
             </StackPanel>
           </StackPanel>

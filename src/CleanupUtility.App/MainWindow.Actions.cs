@@ -71,12 +71,16 @@ public partial class MainWindow
             Dialog.Show(this, "Tick the items you want to remove first, or use \"Tick all low-risk\".", "Nothing ticked");
             return;
         }
-        RemoveWithConfirm(chosen.Select(r => new RemovalTarget(r.Path, r.Rec.IsFolder, r.SizeBytes, r.Why)).ToList());
+        int high = chosen.Count(r => r.Rec.Risk == Risk.High);
+        string? warning = high == 0 ? null
+            : $"{(high == chosen.Count ? (high == 1 ? "This is" : "All of these are") : $"{high:N0} of these {(high == 1 ? "is" : "are")}")} high risk: " +
+              "videos, or files in a cloud-synced folder (removing those also removes the cloud copy). Make sure you don't need them.";
+        RemoveWithConfirm(chosen.Select(r => new RemovalTarget(r.Path, r.Rec.IsFolder, r.SizeBytes, r.Why)).ToList(), warning);
     }
 
     private bool _checkingRemoval;
 
-    private async void RemoveWithConfirm(IReadOnlyList<RemovalTarget> targets)
+    private async void RemoveWithConfirm(IReadOnlyList<RemovalTarget> targets, string? warning = null)
     {
         if (_cts != null || _checkingRemoval || targets.Count == 0) return;
         // Off the UI thread: checking a leftover AppData folder looks through everything in it.
@@ -102,7 +106,8 @@ public partial class MainWindow
         int keep = Math.Max(1, _settings.RemovedKeepDays);
         var what = targets.Count == 1 ? Path.GetFileName(targets[0].Path) : $"{targets.Count} items";
         var msg = $"Move {what}{(total > 0 ? $" ({Fmt.Size(total)})" : "")} to the undo vault?\n\n" +
-                  $"You can restore {(targets.Count == 1 ? "it" : "them")} from Snapshots for {keep} days. After that {(targets.Count == 1 ? "it is" : "they are")} deleted for good.";
+                  $"You can restore {(targets.Count == 1 ? "it" : "them")} from Snapshots for {keep} days. After that {(targets.Count == 1 ? "it is" : "they are")} deleted for good."
+                  + (warning == null ? "" : "\n\n" + warning);
         if (Dialog.Show(this, msg, "Remove to vault", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK)
             return;
         _ = RemoveAsync(targets, keep);
