@@ -14,6 +14,12 @@ jobs:
         with:
           dotnet-version: 8.0.x
 
+      - name: No garbled text (UTF-8 read as Windows-1252, e.g. "â€“" instead of "–")
+        shell: pwsh
+        run: |
+          $bad = Get-ChildItem src -Recurse -Include *.cs,*.xaml | Select-String -Pattern ([string][char]0xE2 + [char]0x20AC), ([string][char]0xC3 + '[' + [char]0x80 + '-' + [char]0xBF + ']')
+          if ($bad) { $bad; exit 1 }
+
       - name: Build
         run: dotnet build -c Release
 

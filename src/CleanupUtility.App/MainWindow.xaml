@@ -80,7 +80,7 @@
               <Border Style="{StaticResource Card}" Width="290">
                 <StackPanel>
                   <TextBlock Text="Drive" Style="{StaticResource SubText}"/>
-                  <TextBlock x:Name="DriveFreeText" Text="â€“" FontSize="22" FontWeight="SemiBold" Margin="0,4"/>
+                  <TextBlock x:Name="DriveFreeText" Text="–" FontSize="22" FontWeight="SemiBold" Margin="0,4"/>
                   <ProgressBar x:Name="DriveBar" Height="8" Maximum="100" Foreground="{StaticResource Accent}"
                                Background="{StaticResource Panel2}" BorderThickness="0"/>
                   <TextBlock x:Name="DriveUsedText" Style="{StaticResource SubText}" Margin="0,6,0,0"/>
@@ -89,7 +89,7 @@
               <Border Style="{StaticResource Card}" Width="290">
                 <StackPanel>
                   <TextBlock Text="Junk you can clear" Style="{StaticResource SubText}"/>
-                  <TextBlock x:Name="JunkTotalText" Text="â€“" FontSize="22" FontWeight="SemiBold" Margin="0,4"
+                  <TextBlock x:Name="JunkTotalText" Text="–" FontSize="22" FontWeight="SemiBold" Margin="0,4"
                              Foreground="{StaticResource Good}"/>
                   <TextBlock Text="Caches and temp files that apps rebuild by themselves." Style="{StaticResource SubText}"/>
                   <Button x:Name="CleanJunkNowButton" Content="Clean junk now" Style="{StaticResource PrimaryButton}"
@@ -99,7 +99,7 @@
               <Border Style="{StaticResource Card}" Width="290">
                 <StackPanel>
                   <TextBlock Text="Recommended for review" Style="{StaticResource SubText}"/>
-                  <TextBlock x:Name="RecTotalText" Text="â€“" FontSize="22" FontWeight="SemiBold" Margin="0,4"
+                  <TextBlock x:Name="RecTotalText" Text="–" FontSize="22" FontWeight="SemiBold" Margin="0,4"
                              Foreground="{StaticResource Warn}"/>
                   <TextBlock x:Name="RecSubText" Text="Old installers, duplicates and stale build folders."
                              Style="{StaticResource SubText}"/>
@@ -119,7 +119,7 @@
               <Border Style="{StaticResource Card}" Width="290">
                 <StackPanel>
                   <TextBlock Text="Undo vault" Style="{StaticResource SubText}"/>
-                  <TextBlock x:Name="VaultSizeText" Text="â€“" FontSize="22" FontWeight="SemiBold" Margin="0,4"/>
+                  <TextBlock x:Name="VaultSizeText" Text="–" FontSize="22" FontWeight="SemiBold" Margin="0,4"/>
                   <TextBlock x:Name="VaultDetailText" Style="{StaticResource SubText}"
                              Text="Cleaned items wait here, compressed, until their keep period ends."/>
                   <Button Content="Open snapshots" Margin="0,10,0,0" HorizontalAlignment="Left" Click="GoSnapshots_Click"/>
