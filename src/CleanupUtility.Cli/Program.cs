@@ -25,7 +25,25 @@ if (args[0] == "--quiet-read-test" && args.Length > 1)
     return 0;
 }
 
+if (args[0] == "--self-test" && args.Length > 1) return SelfTest.Run(args[1]);
+if (args[0] == "--verify-offline" && args.Length > 1) return OfflineCheck.Run(args[1]);
+if (args[0] == "--schedule-test")
+{
+    // Registers the Auto Clean task, confirms Windows accepted it, then removes it again.
+    bool reg = AutoCleanSchedule.Register(new Settings(), Environment.ProcessPath!, out var err);
+    Console.WriteLine($"register: {reg} {err}");
+    Console.WriteLine($"registered: {AutoCleanSchedule.IsRegistered()}");
+    Console.WriteLine($"unregister: {AutoCleanSchedule.Unregister(out err)} {err}");
+    Console.WriteLine($"still registered: {AutoCleanSchedule.IsRegistered()}");
+    return reg ? 0 : 1;
+}
+
 var root = args[0];
+if (root.StartsWith("--"))
+{
+    Console.WriteLine($"Unknown option {root}. Options: <folder-or-drive> [--no-dupes] [--top N], --self-test <folder>, --verify-offline <build-folder>");
+    return 1;
+}
 bool dupes = !args.Contains("--no-dupes");
 int top = 25;
 int ti = Array.IndexOf(args, "--top");

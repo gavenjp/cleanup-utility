@@ -61,6 +61,9 @@ public sealed class DirVm
 
     public string Name { get; }
     public string FullPath { get; }
+    /// <summary>The folder this row shows; null for the "[files in this folder]" row.</summary>
+    public DirNode? Node => IsFilesRow ? null : _node;
+    private bool IsFilesRow => Name == "[files in this folder]";
     public long SizeBytes { get; }
     public string SizeText { get; private set; } = "";
     public string PercentText { get; private set; } = "";
@@ -125,6 +128,89 @@ public sealed class RecVm : SelectableRow
     public string LastUsedText => Fmt.Ago(Rec.LastUsedUtc);
     public DateTime LastUsedUtc => Rec.LastUsedUtc;
     public string Why => string.Join(" · ", Rec.Reasons);
+}
+
+public sealed class FileVm
+{
+    public FileVm(FileEntry f, UsageSignals usage)
+    {
+        Entry = f;
+        Kind = FileKinds.Label(FileKinds.Of(f.Extension));
+        LastUsedUtc = usage.LastUsed(f);
+    }
+
+    public FileEntry Entry { get; }
+    public string Name => Entry.Name;
+    public string Folder => System.IO.Path.GetDirectoryName(Entry.FullPath) ?? "";
+    public string Path => Entry.FullPath;
+    public long SizeBytes => Entry.Size;
+    public string SizeText => Fmt.Size(Entry.Size);
+    public string Kind { get; }
+    public DateTime ModifiedUtc => Entry.WrittenUtc;
+    public string ModifiedText => Entry.WrittenUtc.ToLocalTime().ToString("yyyy-MM-dd");
+    public DateTime LastUsedUtc { get; }
+    public string LastUsedText => Fmt.Ago(LastUsedUtc);
+}
+
+public sealed class ExtVm
+{
+    public ExtVm(ExtensionStat e, long total)
+    {
+        Extension = e.Extension.Length == 0 ? "(no extension)" : e.Extension;
+        var kind = FileKinds.Of(e.Extension);
+        Kind = FileKinds.Label(kind);
+        var c = FileKinds.Color(kind);
+        Swatch = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb((byte)(c >> 16), (byte)(c >> 8), (byte)c));
+        Swatch.Freeze();
+        SizeBytes = e.Bytes;
+        Count = e.Count;
+        Percent = total > 0 ? 100.0 * e.Bytes / total : 0;
+    }
+
+    public string Extension { get; }
+    public string Kind { get; }
+    public System.Windows.Media.SolidColorBrush Swatch { get; }
+    public long SizeBytes { get; }
+    public string SizeText => Fmt.Size(SizeBytes);
+    public long Count { get; }
+    public string CountText => Count.ToString("N0");
+    public double Percent { get; }
+    public string PercentText => $"{Percent:0.0}%";
+}
+
+public sealed class SnapshotVm
+{
+    public SnapshotVm(Snapshot s) => Snap = s;
+
+    public Snapshot Snap { get; }
+    public DateTime CreatedUtc => Snap.CreatedUtc;
+    public string When => Snap.CreatedUtc.ToLocalTime().ToString("MMM d, h:mm tt");
+    public string Title => Snap.Title;
+    public string ItemsText => $"{Snap.Items.Count:N0}";
+    public string SizeText => Fmt.Size(Snap.TotalSize);
+    public string FreedText => Fmt.Size(Snap.FreedNow);
+    public string HeldText => Snap.Purged ? "–" : Fmt.Size(Snap.HeldInVault);
+
+    public string Status
+    {
+        get
+        {
+            if (Snap.Items.Count > 0 && Snap.Items.All(i => i.Restored)) return "Restored";
+            if (Snap.Purged) return "Permanent (vault emptied)";
+            if (!Snap.CanRestore) return "Deleted (nothing to restore)";
+            return $"Restorable until {Snap.PurgeAfterUtc.ToLocalTime():MMM d}";
+        }
+    }
+}
+
+public sealed class RuleToggleVm : Notify
+{
+    private bool _included;
+    public RuleToggleVm(JunkRule r, bool included) { Rule = r; _included = included; }
+    public JunkRule Rule { get; }
+    public string Name => Rule.Name;
+    public string Note => Rule.Kind == JunkKind.RecycleBin ? "Emptying is permanent, so it is off by default" : Rule.Description;
+    public bool Included { get => _included; set { _included = value; Raise(); } }
 }
 
 public sealed class TipVm

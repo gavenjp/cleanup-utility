@@ -1,26 +1,39 @@
 # Cleanup Utility
 
-A small, portable Windows app that finds what is filling your drive and helps you get the space back.
+A small, portable Windows app that finds what is filling your drive, cleans it automatically, and lets you undo any cleanup.
 
-**Status: preview 0.1, read-only.** Scanning, the Space Explorer, junk detection and recommendations work. Cleaning, auto-clean and snapshots are next; the Clean and Remove buttons are disabled until then.
+**Runs 100% offline.** No accounts, no telemetry, no network access. Every build is checked automatically to prove it; see [PRIVACY.md](PRIVACY.md).
 
 ## What it does
 
-- **Space Explorer:** every folder on a drive, sorted by size, with a share-of-parent bar. Skips junctions so nothing is counted twice, and counts OneDrive online-only files as 0 bytes because they use no disk space.
-- **Junk:** caches and temp files that apps and Windows rebuild by themselves (temp folders, browser caches, shader caches, crash dumps, Windows Update downloads, developer package caches, Recycle Bin). Files changed in the last day are left alone.
-- **Recommendations:** larger files and folders scored 0–100 from:
-  - size
-  - when it was last used: creation, change and access times, plus Explorer's Recent Items (access times are used only when Windows is recording them)
-  - what kind of file it is: installers, archives already extracted next to themselves, disk images, logs and dumps, videos
-  - where it lives: Downloads raises the score; personal folders and cloud-synced folders lower it and raise the risk
-  - exact duplicates, by size, then a quick hash, then a full SHA-256
-  - stale developer build folders: `node_modules`, Rust `target`, .NET `bin`/`obj`, Gradle, Unity `Library`, Godot `.godot`, Python venvs, in projects untouched for 30 days or more
-- **Never recommended:** Windows, Program Files, ProgramData, AppData, Recovery, system files, anything inside an installed app or game folder, virtual disks, mail stores, databases, password vaults and keys.
+### See what is using space
+- **Space Explorer:** every folder, sorted by size, with a squarified **treemap**. Colors show file kind; double-click to zoom; right-click to open or remove. Skips junctions so nothing is counted twice. Counts OneDrive online-only files as 0 bytes, since they use no disk space.
+- **Largest Files:** the biggest files on the drive, searchable, with last-used dates.
+- **File Types:** every file grouped by extension, with size, share and count.
+- **Export CSV** of every folder and large file.
 
-## Planned
+### Clean junk, hands-free
+- **Junk rules** cover temp folders, browser caches (Chrome, Edge, Brave, Firefox), app caches (VS Code, Discord, Slack, Teams), GPU shader caches, crash dumps, Windows Update downloads, Delivery Optimization, developer package caches and the Recycle Bin. Files changed recently are always left alone, and files in use are skipped.
+- **Clean junk now** is one click on the Overview.
+- **Auto Clean** runs through Windows Task Scheduler. It runs daily or weekly, plus 10 minutes after you sign in whenever free space is low. It runs at background priority and never on battery, and missed runs catch up when the PC is back on. A notification shows what was freed, with a link to undo. Optionally, it also moves high-scoring, low-risk recommendations to the vault.
 
-- **Auto Clean:** runs the junk rules without asking, on demand, on a schedule or when disk space runs low.
-- **Snapshots:** every cleanup is recorded. Junk cleanups keep a list of what was removed. Anything else you remove goes to a compressed vault on the same drive for 14 days, restorable to its original path, then purged.
+### Recommendations, with your approval
+Larger files and folders are scored 0–100 from:
+- size
+- last use: creation, change and access times, plus Explorer's Recent Items
+- kind: installers, archives already extracted next to themselves, disk images, logs and dumps
+- location: Downloads raises the score; personal and cloud-synced folders lower it and raise the risk
+- exact duplicates, by size, then a quick hash, then a full SHA-256. Reading files for this never changes their last-used date.
+- stale build folders: `node_modules`, Rust `target`, .NET `bin`/`obj`, Gradle, Unity `Library`, Godot `.godot`, Python venvs
+
+**Never recommended:** Windows, Program Files, ProgramData, AppData, Recovery, system files, anything inside an installed app or game folder, virtual disks, mail stores, databases, password vaults and keys.
+
+### Everything is undoable
+- **Snapshots:** every cleanup is recorded. **Undo** appears right after each cleanup, and restore works from the Snapshots page.
+- **Vault:** cleaned items are *moved*, not deleted, into a vault on the same drive. Moving is an instant rename, never a copy. The vault is shrunk with NTFS compression, and items are deleted for good after their keep period. The defaults are 2 days for junk and 14 days for removed files; both are adjustable.
+- If a drive gets nearly full, the oldest vault items are emptied early.
+- **Safety checks at the moment of removal:** drives, main user folders, Windows and program folders, links, system files, the vault and the app itself can never be removed, whatever the scan said.
+- Emptying the Recycle Bin is the one permanent action. It is never pre-selected, it asks first, and Auto Clean skips it by default.
 
 ## Build
 
@@ -28,9 +41,22 @@ Requires the .NET 8 SDK.
 
 ```
 dotnet build -c Release
-dotnet publish src/CleanupUtility.App -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o publish
+dotnet publish src/CleanupUtility.App -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:DebugType=none -o publish
 ```
 
-The published `CleanupUtility.exe` needs the .NET 8 Desktop Runtime; Windows offers to install it on first run if it is missing.
+`CleanupUtility.exe` is a single portable file (about 300 KB). It needs the .NET 8 Desktop Runtime; Windows offers to install it on first run if it is missing.
 
-`cleanup-cli <drive-or-folder>` (in `src/CleanupUtility.Cli`) prints the same report as text, for testing.
+### Checks
+
+```
+cleanup-cli --verify-offline src/CleanupUtility.App/bin/Release/net8.0-windows   # proves no network access
+set CLEANUP_UTILITY_DATA=%TEMP%\cu-test
+cleanup-cli --self-test %USERPROFILE%\cu-selftest                               # vault safety on throwaway files
+cleanup-cli C:\                                                                  # text report, deletes nothing
+```
+
+## Roadmap
+- Direct NTFS file-table (MFT) reading when run as administrator, for WizTree-class scan speed
+- Real size on disk (compression, sparse files, hard links)
+- Saved scans that load instantly, refreshed in the background from the NTFS change journal
+- More junk rules: Steam, Epic, Adobe, Office, Teams (new), Windows Store app caches

@@ -14,7 +14,7 @@ public sealed class KnownLocations
     private static readonly string[] ProtectedSegments =
     {
         @"\$Recycle.Bin", @"\System Volume Information", @"\WindowsApps", @"\$WinREAgent",
-        @"\$SysReset", @"\$Windows.~BT", @"\$Windows.~WS",
+        @"\$SysReset", @"\$Windows.~BT", @"\$Windows.~WS", @"\.cleanup-vault",
     };
 
     /// <summary>Folder names that hold installed games or apps.</summary>

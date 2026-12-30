@@ -92,20 +92,64 @@ public static class JunkCatalog
     };
 }
 
+public readonly record struct JunkFile(string Path, long Length, DateTime WrittenUtc);
+
+public sealed record ResolvedRule(JunkRule Rule, List<string> Roots, bool NeedsElevation);
+
 public static class JunkScanner
 {
-    public static List<JunkFinding> Evaluate(IEnumerable<JunkRule> rules, CancellationToken ct)
+    /// <summary>
+    /// Turns rule patterns into real folders. A folder inside another rule's folder is
+    /// skipped so nothing is counted or cleaned twice.
+    /// </summary>
+    public static List<ResolvedRule> Resolve(IEnumerable<JunkRule> rules)
     {
         var seen = new List<string>();
+        var list = new List<ResolvedRule>();
+        foreach (var rule in rules)
+        {
+            var roots = new List<string>();
+            bool denied = false;
+            foreach (var root in rule.Patterns.SelectMany(PathPattern.Expand)
+                         .Select(KnownLocations.Norm).Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                if (seen.Any(s => KnownLocations.IsUnder(root, s))) continue;
+                seen.Add(root);
+                if (CanList(root)) roots.Add(root); else denied = true;
+            }
+            list.Add(new ResolvedRule(rule, roots, denied));
+        }
+        return list;
+    }
+
+    /// <summary>Files under a rule folder. Never follows junctions or symlinks.</summary>
+    public static IEnumerable<JunkFile> ListFiles(string root, string? fileGlob, bool withPaths)
+    {
+        var opts = new EnumerationOptions
+        {
+            RecurseSubdirectories = fileGlob == null,
+            IgnoreInaccessible = true,
+            AttributesToSkip = FileAttributes.ReparsePoint,
+        };
+        return new FileSystemEnumerable<JunkFile>(root, (ref FileSystemEntry e) =>
+            new JunkFile(withPaths ? e.ToFullPath() : "", e.Length, e.LastWriteTimeUtc.UtcDateTime), opts)
+        {
+            ShouldIncludePredicate = (ref FileSystemEntry e) =>
+                !e.IsDirectory && (fileGlob == null || FileSystemName.MatchesSimpleExpression(fileGlob, e.FileName)),
+        };
+    }
+
+    public static List<JunkFinding> Evaluate(IEnumerable<JunkRule> rules, CancellationToken ct)
+    {
         var list = new List<JunkFinding>();
         var now = DateTime.UtcNow;
 
-        foreach (var rule in rules)
+        foreach (var r in Resolve(rules))
         {
             ct.ThrowIfCancellationRequested();
-            var finding = new JunkFinding { Rule = rule };
+            var finding = new JunkFinding { Rule = r.Rule, NeedsElevation = r.NeedsElevation };
 
-            if (rule.Kind == JunkKind.RecycleBin)
+            if (r.Rule.Kind == JunkKind.RecycleBin)
             {
                 var (bytes, items) = RecycleBin.Query();
                 finding.Bytes = bytes;
@@ -114,36 +158,14 @@ public static class JunkScanner
                 continue;
             }
 
-            var cutoff = now.AddHours(-rule.MinAgeHours);
-            var roots = rule.Patterns.SelectMany(PathPattern.Expand)
-                .Select(KnownLocations.Norm)
-                .Distinct(StringComparer.OrdinalIgnoreCase);
-
-            foreach (var root in roots)
+            var cutoff = now.AddHours(-r.Rule.MinAgeHours);
+            foreach (var root in r.Roots)
             {
-                if (seen.Any(s => KnownLocations.IsUnder(root, s))) continue;
-                seen.Add(root);
-                if (!CanList(root)) { finding.NeedsElevation = true; continue; }
                 finding.Roots.Add(root);
-
-                var opts = new EnumerationOptions
+                foreach (var f in ListFiles(root, r.Rule.FileGlob, withPaths: false))
                 {
-                    RecurseSubdirectories = rule.FileGlob == null,
-                    IgnoreInaccessible = true,
-                    AttributesToSkip = FileAttributes.ReparsePoint,
-                };
-                var glob = rule.FileGlob;
-                var files = new FileSystemEnumerable<(long Len, DateTime Written)>(
-                    root, (ref FileSystemEntry e) => (e.Length, e.LastWriteTimeUtc.UtcDateTime), opts)
-                {
-                    ShouldIncludePredicate = (ref FileSystemEntry e) =>
-                        !e.IsDirectory && (glob == null || FileSystemName.MatchesSimpleExpression(glob, e.FileName)),
-                };
-
-                foreach (var (len, written) in files)
-                {
-                    if (written > cutoff) { finding.SkippedRecentFiles++; finding.SkippedRecentBytes += len; }
-                    else { finding.Files++; finding.Bytes += len; }
+                    if (f.WrittenUtc > cutoff) { finding.SkippedRecentFiles++; finding.SkippedRecentBytes += f.Length; }
+                    else { finding.Files++; finding.Bytes += f.Length; }
                 }
             }
 
@@ -204,6 +226,12 @@ public static class RecycleBin
 
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
     private static extern int SHQueryRecycleBin(string? rootPath, ref SHQUERYRBINFO info);
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    private static extern int SHEmptyRecycleBin(IntPtr hwnd, string? rootPath, uint flags);
+
+    /// <summary>Empties every Recycle Bin with no prompt, progress window or sound. Cannot be undone.</summary>
+    public static bool Empty() => SHEmptyRecycleBin(IntPtr.Zero, null, 0x1 | 0x2 | 0x4) is 0 or unchecked((int)0x8000FFFF);
 
     /// <summary>Total bytes and item count across every drive's Recycle Bin.</summary>
     public static (long Bytes, long Items) Query()
