@@ -347,9 +347,13 @@
           <DockPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
             <Button x:Name="CleanJunkButton" DockPanel.Dock="Right" Content="Clean selected"
                     Style="{StaticResource PrimaryButton}" Click="CleanJunk_Click" IsEnabled="False"/>
-            <TextBlock x:Name="JunkSelectedText" VerticalAlignment="Center" Style="{StaticResource SubText}"/>
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+              <TextBlock x:Name="JunkSelectedText" VerticalAlignment="Center" Style="{StaticResource SubText}"/>
+              <TextBlock Text="Tip: Shift-click a row to tick or untick it, or hold Shift and drag over several." Margin="16,0,0,0" VerticalAlignment="Center" Style="{StaticResource SubText}"/>
+            </StackPanel>
           </DockPanel>
-          <DataGrid x:Name="JunkGrid">
+          <DataGrid x:Name="JunkGrid" ContextMenuOpening="TickMenu_Opening" PreviewMouseLeftButtonDown="TickGrid_PreviewMouseLeftButtonDown" PreviewMouseMove="TickGrid_PreviewMouseMove"
+                    PreviewMouseLeftButtonUp="TickGrid_PreviewMouseLeftButtonUp" LostMouseCapture="TickGrid_LostMouseCapture">
             <DataGrid.Columns>
               <!-- A real CheckBox, not DataGridCheckBoxColumn: that one needs the row selected first, so the first click only selected the line. -->
               <DataGridTemplateColumn Width="36" CanUserSort="False">
@@ -368,8 +372,10 @@
               <DataGridTextColumn Header="Note" Binding="{Binding Note}" Width="2*" IsReadOnly="True"/>
             </DataGrid.Columns>
             <DataGrid.ContextMenu>
-              <ContextMenu>
-                <MenuItem Header="Open folder" Click="JunkOpenFolder_Click"/>
+              <ContextMenu>                <MenuItem Header="Tick selected" Tag="tick" Click="TickSelected_Click"/>
+                <MenuItem Header="Untick selected" Tag="untick" Click="UntickSelected_Click"/>
+                <Separator/>                <MenuItem Header="Open folder" Click="JunkOpenFolder_Click"/>
+
               </ContextMenu>
             </DataGrid.ContextMenu>
           </DataGrid>
@@ -398,9 +404,13 @@
           <DockPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
             <Button x:Name="RemoveRecsButton" DockPanel.Dock="Right" Content="Remove ticked"
                     Style="{StaticResource PrimaryButton}" Click="RemoveRecs_Click" IsEnabled="False"/>
-            <TextBlock x:Name="RecSelectedText" VerticalAlignment="Center" Style="{StaticResource SubText}"/>
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+              <TextBlock x:Name="RecSelectedText" VerticalAlignment="Center" Style="{StaticResource SubText}"/>
+              <TextBlock Text="Tip: Shift-click a row to tick or untick it, or hold Shift and drag over several." Margin="16,0,0,0" VerticalAlignment="Center" Style="{StaticResource SubText}"/>
+            </StackPanel>
           </DockPanel>
-          <DataGrid x:Name="RecGrid">
+          <DataGrid x:Name="RecGrid" ContextMenuOpening="TickMenu_Opening" PreviewMouseLeftButtonDown="TickGrid_PreviewMouseLeftButtonDown" PreviewMouseMove="TickGrid_PreviewMouseMove"
+                    PreviewMouseLeftButtonUp="TickGrid_PreviewMouseLeftButtonUp" LostMouseCapture="TickGrid_LostMouseCapture">
             <DataGrid.Columns>
               <!-- A real CheckBox, not DataGridCheckBoxColumn: that one needs the row selected first, so the first click only selected the line. -->
               <DataGridTemplateColumn Width="36" CanUserSort="False">
@@ -447,8 +457,10 @@
               </Style>
             </DataGrid.RowStyle>
             <DataGrid.ContextMenu>
-              <ContextMenu>
-                <MenuItem Header="Open file location" Click="RecShow_Click"/>
+              <ContextMenu>                <MenuItem Header="Tick selected" Tag="tick" Click="TickSelected_Click"/>
+                <MenuItem Header="Untick selected" Tag="untick" Click="UntickSelected_Click"/>
+                <Separator/>                <MenuItem Header="Open file location" Click="RecShow_Click"/>
+
                 <MenuItem Header="Copy path" Click="RecCopyPath_Click"/>
               </ContextMenu>
             </DataGrid.ContextMenu>

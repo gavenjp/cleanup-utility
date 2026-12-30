@@ -31,6 +31,8 @@ Larger files and folders are scored 0–100 from:
 - stale build folders: `node_modules`, Rust `target`, .NET `bin`/`obj`, Gradle, Unity `Library`, Godot `.godot`, Python venvs
 - folders left by uninstalled programs: top-level folders in AppData\Roaming and AppData\Local whose name matches nothing installed (the Uninstall list, Program Files, ProgramData, Start menu, Store apps and running programs). They must also be unchanged for 6 months, be at least 50 MB and hold no program files. They are always medium risk, so Auto Clean never takes them, and every condition is checked again at the moment of removal.
 
+**Ticking rows:** **Tick all low-risk**, **Tick all high-risk** and **Tick all** tick only the rows the filters show. Shift-click a row to tick or untick it, or hold Shift and drag over several; dragging back toward where you started puts rows back as they were. You can also highlight rows and right-click **Tick selected** or **Untick selected**. Shift-click, Shift-drag and the right-click options work on the Junk page too.
+
 **Never recommended:** Windows, Program Files, ProgramData, AppData (apart from leftover folders as above), Recovery, system files, anything inside an installed app or game folder, virtual disks, mail stores, databases, password vaults and keys.
 
 ### Everything is undoable

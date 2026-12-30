@@ -13,7 +13,7 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <!-- Drawn by Assets\make-icon.ps1. -->
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
-    <Version>1.1.2</Version>
+    <Version>1.1.3</Version>
     <Product>Reclaimer</Product>
     <AssemblyTitle>Reclaimer</AssemblyTitle>
   </PropertyGroup>

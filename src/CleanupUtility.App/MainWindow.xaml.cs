@@ -41,7 +41,7 @@ public partial class MainWindow : Window
         DriveBox.DropDownOpened += (_, _) => RefreshDrives();
         ShowDrive();
 
-        SourceInitialized += (_, _) => { ThemeManager.ApplyTitleBar(this); UpdateCaption(); };
+        SourceInitialized += (_, _) => { ThemeManager.ApplyTitleBar(this); UpdateCaption(); TaskbarIcon.Apply(this); };
         StateChanged += (_, _) => UpdateCaption();
         DpiChanged += (_, _) => UpdateCaption();
         ThemeManager.Changed += () => { Map.Show(Map.Root); UpdateThemeToggle(); };
@@ -518,6 +518,119 @@ public partial class MainWindow : Window
     }
 
     private void RecFilter_Changed(object sender, SelectionChangedEventArgs e) => _recView?.Refresh();
+
+    // ---- Shift + click / Shift + drag ticks rows (Recommendations and Junk) ----
+    // Shift-click flips one row's tick. Holding Shift and dragging sets every row from the starting row to the
+    // mouse the same way: the first row decides, so a drag that starts on an unticked row ticks, one that starts
+    // on a ticked row unticks. Dragging back toward the start puts the rows left behind back the way they were
+    // before the drag. Plain clicks still only highlight.
+    private DataGrid? _paintGrid;
+    private bool _paintTick;
+    private int _paintAnchor = -1;
+    private int _paintLast = -1;
+    private readonly Dictionary<SelectableRow, bool> _paintBefore = new();
+
+    private void TickGrid_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if ((Keyboard.Modifiers & ModifierKeys.Shift) == 0 || sender is not DataGrid grid) return;
+        if (e.OriginalSource is not DependencyObject d) return;
+        var button = FindParent<System.Windows.Controls.Primitives.ButtonBase>(d);
+        if (button != null && button is not CheckBox) return; // the folder button keeps its own job
+        if (FindParent<DataGridRow>(d)?.Item is not SelectableRow row) return; // header, empty space
+        _paintBefore.Clear();
+        _paintBefore[row] = row.Selected;
+        row.Selected = !row.Selected;
+        _paintTick = row.Selected;
+        _paintGrid = grid;
+        _paintAnchor = _paintLast = grid.Items.IndexOf(row);
+        grid.CaptureMouse();
+        e.Handled = true; // no Shift range-highlight
+    }
+
+    private void TickGrid_PreviewMouseMove(object sender, MouseEventArgs e)
+    {
+        if (_paintGrid is not { } grid || !ReferenceEquals(sender, grid)) return;
+        if (e.LeftButton != MouseButtonState.Pressed) { EndPaint(); return; }
+        var pos = e.GetPosition(grid);
+        double top = FindChild<System.Windows.Controls.Primitives.DataGridColumnHeadersPresenter>(grid)?.ActualHeight ?? 0;
+        // Past the top or bottom edge: scroll so the drag can carry on.
+        if (FindChild<ScrollViewer>(grid) is { } sv)
+        {
+            if (pos.Y < top) sv.LineUp();
+            else if (pos.Y > grid.ActualHeight) sv.LineDown();
+        }
+        // Hit-test down the middle of the grid at the mouse's height, so drifting sideways still counts.
+        var y = Math.Clamp(pos.Y, top + 1, Math.Max(top + 1, grid.ActualHeight - 2));
+        if (grid.InputHitTest(new Point(grid.ActualWidth / 2, y)) is not DependencyObject hit
+            || FindParent<DataGridRow>(hit)?.Item is not SelectableRow row) return;
+        int i = grid.Items.IndexOf(row);
+        if (i < 0 || i == _paintLast) return;
+        // Rows from the start to the mouse take the drag's choice (including any a fast drag jumped over);
+        // rows the drag has pulled back from go back to how they were before it began.
+        int lo = Math.Min(_paintAnchor, i), hi = Math.Max(_paintAnchor, i);
+        foreach (var (r, was) in _paintBefore.ToList())
+        {
+            int at = grid.Items.IndexOf(r);
+            if (at < lo || at > hi) r.Selected = was;
+        }
+        for (int k = lo; k <= hi; k++)
+            if (grid.Items[k] is SelectableRow r)
+            {
+                _paintBefore.TryAdd(r, r.Selected);
+                r.Selected = _paintTick;
+            }
+        _paintLast = i;
+    }
+
+    private void TickGrid_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (_paintGrid == null) return;
+        EndPaint();
+        e.Handled = true;
+    }
+
+    private void TickGrid_LostMouseCapture(object sender, MouseEventArgs e) { _paintGrid = null; _paintBefore.Clear(); }
+
+    private void EndPaint()
+    {
+        var g = _paintGrid;
+        _paintGrid = null;
+        _paintBefore.Clear();
+        g?.ReleaseMouseCapture();
+    }
+
+    private static T? FindChild<T>(DependencyObject root) where T : DependencyObject
+    {
+        for (int i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var c = System.Windows.Media.VisualTreeHelper.GetChild(root, i);
+            if (c is T t) return t;
+            if (FindChild<T>(c) is { } r) return r;
+        }
+        return null;
+    }
+
+    // Right-click on Recommendations or Junk: tick or untick every highlighted row at once.
+    private void TickMenu_Opening(object sender, ContextMenuEventArgs e)
+    {
+        if (sender is not DataGrid { ContextMenu: { } menu } grid) return;
+        var rows = grid.SelectedItems.OfType<SelectableRow>().ToList();
+        string count = rows.Count > 1 ? $" ({rows.Count})" : "";
+        foreach (var item in menu.Items.OfType<MenuItem>())
+        {
+            if (item.Tag is "tick") { item.Header = "Tick selected" + count; item.IsEnabled = rows.Any(r => !r.Selected); }
+            else if (item.Tag is "untick") { item.Header = "Untick selected" + count; item.IsEnabled = rows.Any(r => r.Selected); }
+        }
+    }
+
+    private void TickSelected_Click(object sender, RoutedEventArgs e) => SetTicks(sender, true);
+    private void UntickSelected_Click(object sender, RoutedEventArgs e) => SetTicks(sender, false);
+
+    private static void SetTicks(object sender, bool tick)
+    {
+        if ((sender as MenuItem)?.Parent is not ContextMenu { PlacementTarget: DataGrid grid }) return;
+        foreach (var r in grid.SelectedItems.OfType<SelectableRow>().ToList()) r.Selected = tick;
+    }
 
     // The tick buttons act only on the rows the Type and Risk filters show, so nothing hidden gets ticked.
     private IEnumerable<RecVm> ShownRecs() => _recView?.Cast<RecVm>().ToList() ?? (IEnumerable<RecVm>)_recs;
