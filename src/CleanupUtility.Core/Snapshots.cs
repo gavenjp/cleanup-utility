@@ -32,6 +32,14 @@ public sealed class Snapshot
     public List<SnapshotItem> Items { get; set; } = new();
 
     [JsonIgnore] public bool CanRestore => !Purged && Items.Any(i => i.VaultPath != null && !i.Restored);
+
+    /// <summary>Drives this snapshot's vault lives on that are not plugged in right now (USB sticks).</summary>
+    [JsonIgnore]
+    public List<string> MissingDrives => VaultDirs
+        .Select(d => Path.GetPathRoot(d)!)
+        .Distinct(StringComparer.OrdinalIgnoreCase)
+        .Where(r => !Directory.Exists(r))
+        .ToList();
     [JsonIgnore] public long TotalSize => Items.Sum(i => i.Size);
 
     public static Snapshot Create(SnapshotKind kind, string title, int keepDays)
@@ -50,8 +58,18 @@ public sealed class Snapshot
     /// <summary>This snapshot's folder inside the vault on the same drive as <paramref name="path"/>.</summary>
     public string VaultDirFor(string path)
     {
-        var dir = Path.Combine(AppPaths.VaultRootFor(path), Id);
-        if (!VaultDirs.Contains(dir, StringComparer.OrdinalIgnoreCase)) VaultDirs.Add(dir);
+        var vault = AppPaths.VaultRootFor(path);
+        var dir = Path.Combine(vault, Id);
+        if (!VaultDirs.Contains(dir, StringComparer.OrdinalIgnoreCase))
+        {
+            VaultDirs.Add(dir);
+            if (!Directory.Exists(vault) && vault.EndsWith(AppPaths.OtherDriveVaultName, StringComparison.OrdinalIgnoreCase))
+            {
+                // On other drives the vault sits at the root; keep it out of sight in File Explorer.
+                var di = Directory.CreateDirectory(vault);
+                di.Attributes |= FileAttributes.Hidden;
+            }
+        }
         return dir;
     }
 }
@@ -89,7 +107,10 @@ public static class SnapshotStore
             try
             {
                 var s = JsonSerializer.Deserialize<Snapshot>(File.ReadAllText(file), Json);
-                if (s != null) list.Add(s);
+                if (s == null) continue;
+                s.VaultDirs = s.VaultDirs.Select(d => AppPaths.Remap(d)!).ToList();
+                foreach (var i in s.Items) i.VaultPath = AppPaths.Remap(i.VaultPath);
+                list.Add(s);
             }
             catch (Exception ex) when (ex is IOException or JsonException)
             {
@@ -109,6 +130,13 @@ public static class SnapshotStore
         {
             try
             {
+                var vaultDrive = Path.GetPathRoot(item.VaultPath!)!;
+                if (!Directory.Exists(vaultDrive))
+                {
+                    result.Skipped++;
+                    result.Problems.Add($"Plug in drive {vaultDrive.TrimEnd('\\')} to restore {item.OriginalPath}");
+                    continue;
+                }
                 if (!Exists(item.VaultPath!, item.IsFolder))
                 {
                     result.Skipped++;
@@ -154,17 +182,40 @@ public static class SnapshotStore
     /// <summary>Permanently deletes this snapshot's vault contents. Returns bytes freed on disk.</summary>
     public static long Purge(Snapshot s, string reason)
     {
+        // Never mark a snapshot purged while part of its vault is on an unplugged drive:
+        // those files would sit there forever. Try again when the drive is back.
+        if (s.MissingDrives.Count > 0)
+        {
+            ActivityLog.Write($"Purge of \"{s.Title}\" ({s.Id}) waits for drive {string.Join(", ", s.MissingDrives)}.");
+            return 0;
+        }
         long freed = 0;
         foreach (var dir in s.VaultDirs)
         {
             freed += SafeDelete.OnDiskSize(dir);
             SafeDelete.Tree(dir);
+            RemoveEmptyDriveVault(dir);
         }
         s.Purged = true;
         s.HeldInVault = 0;
         Save(s);
         ActivityLog.Write($"Purged \"{s.Title}\" ({s.Id}), {Fmt.Size(freed)} freed: {reason}.");
         return freed;
+    }
+
+    /// <summary>Leaves no empty hidden vault folder behind on a USB stick or second drive.</summary>
+    private static void RemoveEmptyDriveVault(string snapshotVaultDir)
+    {
+        var parent = Path.GetDirectoryName(snapshotVaultDir);
+        if (parent == null || !string.Equals(Path.GetFileName(parent), AppPaths.OtherDriveVaultName, StringComparison.OrdinalIgnoreCase))
+            return;
+        // Only the vault at a drive's root, never a folder that merely shares the name.
+        if (!string.Equals(Path.GetDirectoryName(parent), Path.GetPathRoot(parent), StringComparison.OrdinalIgnoreCase)) return;
+        try
+        {
+            if (Directory.Exists(parent) && !Directory.EnumerateFileSystemEntries(parent).Any()) Directory.Delete(parent);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 
     public static long PurgeExpired()

@@ -15,7 +15,10 @@ public sealed class DirNode
 
     public string Name { get; }
     public string FullPath { get; }
-    public DirNode? Parent { get; }
+    public DirNode? Parent { get; internal set; }
+
+    /// <summary>True for the "This PC" node that holds several drives; it has no real path.</summary>
+    public bool IsVirtual { get; internal set; }
     public List<DirNode> Children { get; } = new();
 
     /// <summary>Files directly in this folder that are at or above the tracking threshold.</summary>
@@ -179,6 +182,47 @@ public sealed class DiskScanner
         {
             _ext.Dispose();
         }
+    }
+
+    public const string AllDrivesName = "This PC";
+
+    /// <summary>
+    /// Scans several drives at once (each drive is its own device, so they run in parallel)
+    /// and joins them under one "This PC" folder.
+    /// </summary>
+    public static ScanResult ScanMany(IReadOnlyList<string> roots, long trackFilesAtLeast, ScanProgress? progress, CancellationToken ct)
+    {
+        if (roots.Count == 1) return new DiskScanner().Scan(roots[0], trackFilesAtLeast, progress, ct);
+
+        var sw = Stopwatch.StartNew();
+        var results = new ScanResult[roots.Count];
+        Parallel.For(0, roots.Count, new ParallelOptions { CancellationToken = ct },
+            i => results[i] = new DiskScanner().Scan(roots[i], trackFilesAtLeast, progress, ct));
+
+        var pc = new DirNode(AllDrivesName, AllDrivesName, null) { IsVirtual = true };
+        foreach (var r in results.OrderByDescending(r => r.Root.Size))
+        {
+            r.Root.Parent = pc;
+            pc.Children.Add(r.Root);
+            pc.Size += r.Root.Size;
+            pc.Files += r.Root.Files;
+            if (r.Root.NewestWriteUtc > pc.NewestWriteUtc) pc.NewestWriteUtc = r.Root.NewestWriteUtc;
+        }
+
+        var ext = results.SelectMany(r => r.Extensions)
+            .GroupBy(e => e.Extension, StringComparer.Ordinal)
+            .Select(g => new ExtensionStat(g.Key, g.Sum(e => e.Bytes), g.Sum(e => e.Count)))
+            .OrderByDescending(e => e.Bytes)
+            .ToList();
+
+        return new ScanResult
+        {
+            Root = pc,
+            Files = results.SelectMany(r => r.Files).ToList(),
+            Extensions = ext,
+            Elapsed = sw.Elapsed,
+            DeniedDirs = results.Sum(r => r.DeniedDirs),
+        };
     }
 
     private List<ExtensionStat> MergeExtensions()

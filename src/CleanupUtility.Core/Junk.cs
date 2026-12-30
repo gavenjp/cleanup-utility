@@ -11,7 +11,16 @@ public enum JunkKind { Folder, RecycleBin }
 /// </summary>
 public sealed record JunkRule(
     string Id, string Name, string Category, string Description, string[] Patterns,
-    bool NeedsAdmin = false, int MinAgeHours = 24, string? FileGlob = null, JunkKind Kind = JunkKind.Folder);
+    bool NeedsAdmin = false, int MinAgeHours = 24, string? FileGlob = null, JunkKind Kind = JunkKind.Folder)
+{
+    /// <summary>
+    /// Files written after this are left alone. A rule with no minimum age takes everything:
+    /// FAT32 USB drives round times up to 2 seconds, so a file just written can look like it
+    /// was written in the future.
+    /// </summary>
+    public static DateTime Cutoff(JunkRule rule, DateTime nowUtc) =>
+        rule.MinAgeHours <= 0 ? DateTime.MaxValue : nowUtc.AddHours(-rule.MinAgeHours);
+}
 
 public sealed class JunkFinding
 {
@@ -82,6 +91,23 @@ public static class JunkCatalog
                 @"%APPDATA%\Slack\Cache", @"%APPDATA%\Slack\Code Cache",
                 @"%APPDATA%\Microsoft\Teams\Cache", @"%APPDATA%\Microsoft\Teams\Code Cache",
             }),
+        new("itunes-updates", "iPhone and iPad update files (iTunes)", "Apps",
+            "iOS restore and update images iTunes downloaded. It fetches them again if it ever needs one.",
+            new[]
+            {
+                @"%ProgramData%\Apple Computer\iTunes\iPhone Temporary Files",
+                @"%APPDATA%\Apple Computer\iTunes\iPhone Software Updates",
+                @"%APPDATA%\Apple Computer\iTunes\iPad Software Updates",
+                @"%APPDATA%\Apple Computer\iTunes\iPod Software Updates",
+            },
+            MinAgeHours: 7 * 24),
+        new("google-updater", "Google updater downloads", "Apps", "Installers Google's updater already used.",
+            new[] { @"%ProgramFiles(x86)%\Google\GoogleUpdater\crx_cache", @"%ProgramFiles%\Google\GoogleUpdater\crx_cache" },
+            NeedsAdmin: true, MinAgeHours: 7 * 24),
+        new("removable-mac", "Mac leftovers on USB drives", "USB drives",
+            "Trash and search-index folders a Mac leaves on USB drives. Windows never uses them.",
+            new[] { @"{removable}\.Trashes", @"{removable}\.Spotlight-V100", @"{removable}\.fseventsd", @"{removable}\.TemporaryItems" },
+            MinAgeHours: 0),
         new("dev-caches", "Developer package caches", "Developer", "Downloaded packages npm, pip, NuGet and Gradle fetch again.",
             new[]
             {
@@ -158,7 +184,7 @@ public static class JunkScanner
                 continue;
             }
 
-            var cutoff = now.AddHours(-r.Rule.MinAgeHours);
+            var cutoff = JunkRule.Cutoff(r.Rule, now);
             foreach (var root in r.Roots)
             {
                 finding.Roots.Add(root);
@@ -191,8 +217,16 @@ public static class JunkScanner
 /// <summary>Expands rule patterns like %LOCALAPPDATA%\Google\Chrome\User Data\*\Cache.</summary>
 public static class PathPattern
 {
+    public const string RemovableToken = "{removable}";
+
     public static IEnumerable<string> Expand(string pattern)
     {
+        // {removable}\x means "x at the root of every plugged-in USB / removable drive".
+        if (pattern.StartsWith(RemovableToken, StringComparison.Ordinal))
+            return Drives.Usable().Where(d => d.DriveType == DriveType.Removable)
+                .SelectMany(d => Expand(d.RootDirectory.FullName.TrimEnd('\\') + pattern[RemovableToken.Length..]))
+                .ToList();
+
         var parts = Environment.ExpandEnvironmentVariables(pattern).Split('\\', StringSplitOptions.RemoveEmptyEntries);
         if (parts.Length == 0 || parts[0].Contains('%')) return Array.Empty<string>();
 

@@ -4,15 +4,53 @@ using System.Text.Json.Serialization;
 namespace CleanupUtility.Core;
 
 /// <summary>
-/// Everything the app writes lives under %LOCALAPPDATA%\CleanupUtility (plus a hidden
+/// Everything the app writes lives under %LOCALAPPDATA%\Reclaimer (plus a hidden
 /// .cleanup-vault folder at the root of other drives you clean). Nothing is sent anywhere.
 /// </summary>
 public static class AppPaths
 {
+    public const string AppName = "Reclaimer";
+
+    private static string LocalAppData => Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+
+    /// <summary>Where versions before the rename (0.2 and earlier, "Cleanup Utility") kept their data.</summary>
+    public static string LegacyDataDir => Path.Combine(LocalAppData, "CleanupUtility");
+
     /// <summary>CLEANUP_UTILITY_DATA overrides the location, so tests never touch real snapshots.</summary>
     public static string DataDir { get; } = Environment.GetEnvironmentVariable("CLEANUP_UTILITY_DATA") is { Length: > 0 } d
         ? Path.GetFullPath(d)
-        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CleanupUtility");
+        : MoveLegacy(LegacyDataDir, Path.Combine(LocalAppData, AppName));
+
+    /// <summary>
+    /// Renames the old data folder to the new one if only the old one exists, and returns the
+    /// folder to use. Same folder, same drive: an instant rename that keeps every snapshot and
+    /// vaulted file. If something holds a file open (an old copy running Auto Clean), it keeps
+    /// using the old folder this time and tries again on the next start.
+    /// </summary>
+    public static string MoveLegacy(string legacyDir, string newDir)
+    {
+        if (!Directory.Exists(newDir) && Directory.Exists(legacyDir))
+        {
+            try { Directory.Move(legacyDir, newDir); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return legacyDir; }
+        }
+        return newDir;
+    }
+
+    /// <summary>
+    /// Snapshots saved before the rename record vault paths under the old data folder;
+    /// this points them at the same files in the renamed folder.
+    /// </summary>
+    public static string? Remap(string? path) => Remap(path, LegacyDataDir, DataDir);
+
+    public static string? Remap(string? path, string legacyDir, string dataDir)
+    {
+        if (path == null || string.Equals(legacyDir, dataDir, StringComparison.OrdinalIgnoreCase)) return path;
+        var old = legacyDir.TrimEnd('\\') + "\\";
+        return path.StartsWith(old, StringComparison.OrdinalIgnoreCase)
+            ? Path.Combine(dataDir, path[old.Length..])
+            : path;
+    }
 
     public static string SnapshotsDir => Path.Combine(DataDir, "snapshots");
     public static string SettingsFile => Path.Combine(DataDir, "settings.json");
@@ -35,7 +73,7 @@ public static class AppPaths
     public static IEnumerable<string> AllVaultRoots()
     {
         yield return Path.Combine(DataDir, "vault");
-        foreach (var d in DriveInfo.GetDrives().Where(d => d.IsReady && d.DriveType == DriveType.Fixed))
+        foreach (var d in Drives.Usable())
         {
             var v = Path.Combine(d.RootDirectory.FullName, OtherDriveVaultName);
             if (Directory.Exists(v)) yield return v;
@@ -65,8 +103,12 @@ public static class ActivityLog
 
 public enum AutoSchedule { Daily, Weekly }
 
+public enum AppTheme { System, Light, Dark }
+
 public sealed class Settings
 {
+    public AppTheme Theme { get; set; } = AppTheme.System;
+
     // Auto Clean
     public bool AutoCleanEnabled { get; set; }
     public AutoSchedule Schedule { get; set; } = AutoSchedule.Daily;

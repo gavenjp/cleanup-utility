@@ -41,8 +41,16 @@ internal static class SelfTest
         var folder = Directory.CreateDirectory(Path.Combine(area, "project", "node_modules")).FullName;
         for (int i = 0; i < 20; i++) File.WriteAllText(Path.Combine(folder, $"m{i}.js"), new string('x', 20_000 + i));
         var link = Path.Combine(folder, "link-outside");
-        RunCmd($"mklink /J \"{link}\" \"{outside}\"");
-        Check(Directory.Exists(link), "test junction created");
+        // FAT32 and exFAT (most USB sticks) cannot hold junctions, so those checks are skipped there.
+        bool junctions = new DriveInfo(root).DriveFormat is "NTFS" or "ReFS";
+        if (junctions)
+        {
+            RunCmd($"mklink /J \"{link}\" \"{outside}\"");
+            Check(Directory.Exists(link), "test junction created");
+        }
+        else Console.WriteLine($"  SKIP  junction checks ({new DriveInfo(root).DriveFormat} drives have no junctions)");
+        var driveVault = Path.Combine(Path.GetPathRoot(root)!, AppPaths.OtherDriveVaultName);
+        bool driveVaultBefore = Directory.Exists(driveVault);
 
         var hashes = HashTree(area);
         var loc = new KnownLocations();
@@ -72,7 +80,7 @@ internal static class SelfTest
             $"every byte identical after restore ({after.Count} files)");
         Check(Math.Abs((File.GetLastWriteTimeUtc(big) - oldTime).TotalSeconds) < 2, "modified date kept");
         Check((File.GetAttributes(big) & FileAttributes.Compressed) == 0, "restored file decompressed");
-        Check(Directory.Exists(link) && File.Exists(sentinel), "junction restored, target intact");
+        Check((!junctions || Directory.Exists(link)) && File.Exists(sentinel), "junction restored, target intact");
 
         Console.WriteLine("Purge:");
         var again = Cleaner.Remove(new[] { new RemovalTarget(folder, true, 0, "test") }, 14, SnapshotKind.Removal,
@@ -108,7 +116,27 @@ internal static class SelfTest
         var j0 = Cleaner.CleanJunk(new[] { rule with { MinAgeHours = 0 } }, 0, SnapshotKind.Junk, null, CancellationToken.None);
         Check(!File.Exists(newJunk) && j0.HeldInVault == 0, "keep 0 days deletes outright");
 
+        Console.WriteLine("Rename migration (Cleanup Utility -> Reclaimer):");
+        var legacy = Path.Combine(root, "local", "CleanupUtility");
+        var renamed = Path.Combine(root, "local", "Reclaimer");
+        var vaulted = Path.Combine(legacy, "vault", "snap1", "C", "Users", "x", "big.iso");
+        Directory.CreateDirectory(Path.GetDirectoryName(vaulted)!);
+        File.WriteAllText(vaulted, "vaulted");
+        Check(AppPaths.MoveLegacy(legacy, renamed) == renamed && !Directory.Exists(legacy), "old data folder renamed");
+        var mapped = AppPaths.Remap(vaulted, legacy, renamed)!;
+        Check(File.Exists(mapped) && File.ReadAllText(mapped) == "vaulted", "old snapshot path points at the moved file");
+        Check(AppPaths.Remap(@"D:\.cleanup-vault\snap1\D\a.txt", legacy, renamed) == @"D:\.cleanup-vault\snap1\D\a.txt",
+              "other-drive vault paths unchanged");
+        Check(AppPaths.Remap(legacy + "Other\\a.txt", legacy, renamed) == legacy + "Other\\a.txt", "similar folder names not remapped");
+        Check(AppPaths.MoveLegacy(legacy, renamed) == renamed && Directory.Exists(renamed), "second start keeps the new folder");
+        Directory.CreateDirectory(legacy);
+        Check(AppPaths.MoveLegacy(legacy, renamed) == renamed && Directory.Exists(legacy), "both present: new folder used, old left alone");
+        Check(Safety.WhyNot(AppPaths.LegacyDataDir, true, loc) != null || !Directory.Exists(AppPaths.LegacyDataDir),
+              "old data folder protected");
+
         foreach (var s in SnapshotStore.LoadAll().Where(s => !s.Purged)) SnapshotStore.Purge(s, "self-test cleanup");
+        if (!driveVaultBefore)
+            Check(!Directory.Exists(driveVault), "no empty vault folder left at the drive root");
         SafeDelete.Tree(root);
         Check(!Directory.Exists(root), "test folder cleaned up");
 

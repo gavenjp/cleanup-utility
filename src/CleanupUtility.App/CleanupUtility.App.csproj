@@ -8,17 +8,26 @@
     <UseWindowsForms>true</UseWindowsForms>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <AssemblyName>CleanupUtility</AssemblyName>
+    <AssemblyName>Reclaimer</AssemblyName>
     <RootNamespace>CleanupUtility.App</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>0.2.0</Version>
-    <Product>Cleanup Utility</Product>
+    <!-- Drawn by Assets\make-icon.ps1. -->
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
+    <Version>0.3.0</Version>
+    <Product>Reclaimer</Product>
+    <AssemblyTitle>Reclaimer</AssemblyTitle>
   </PropertyGroup>
 
   <ItemGroup>
     <!-- WPF names win; Windows Forms is used fully qualified. -->
     <Using Remove="System.Windows.Forms" />
     <Using Remove="System.Drawing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\app.ico" />
+    <Resource Include="Assets\logo.png" />
+    <None Remove="Assets\make-icon.ps1" />
   </ItemGroup>
 
   <ItemGroup>

@@ -20,7 +20,7 @@ public partial class MainWindow : Window
     private CancellationTokenSource? _cts;
     private ScanResult? _scan;
     private UsageSignals _usage = UsageSignals.Load();
-    private readonly KnownLocations _loc = new();
+    private KnownLocations _loc = new();
     private Settings _settings = Settings.Load();
     private List<JunkVm> _junk = new();
     private List<RecVm> _recs = new();
@@ -33,12 +33,15 @@ public partial class MainWindow : Window
         InitializeComponent();
         VersionText.Text = "Version " + typeof(MainWindow).Assembly.GetName().Version?.ToString(3);
 
-        foreach (var d in DriveInfo.GetDrives().Where(d => d.IsReady && d.DriveType == DriveType.Fixed))
-            DriveBox.Items.Add(d.Name);
-        if (DriveBox.Items.Count == 0) DriveBox.Items.Add(@"C:\");
-        DriveBox.SelectedIndex = 0;
+        RefreshDrives();
         DriveBox.SelectionChanged += (_, _) => ShowDrive();
+        // Pick up USB drives plugged in or removed while the app is open.
+        DriveBox.DropDownOpened += (_, _) => RefreshDrives();
         ShowDrive();
+
+        SourceInitialized += (_, _) => ThemeManager.ApplyTitleBar(this);
+        ThemeManager.Changed += () => { Map.Show(Map.Root); UpdateThemeToggle(); };
+        UpdateThemeToggle();
 
         bool admin = new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator);
         AdminText.Text = admin
@@ -58,14 +61,67 @@ public partial class MainWindow : Window
         RefreshAutoCard();
         RefreshSnapshots();
 
-        if (startPage == "snapshots") NavSnapshots.IsChecked = true;
+        // Opened from the Auto Clean notification: go straight to the undo list.
+        if (startPage == "snapshots")
+        {
+            NavSnapshots.IsChecked = true;
+            Welcome.Visibility = Visibility.Collapsed;
+        }
 
-        // Hands-free: start a read-only scan of the first drive right away.
+        // Hands-free: the first read-only scan runs behind the welcome screen.
         Loaded += (_, _) => Scan_Click(this, new RoutedEventArgs());
         Loaded += (_, _) => _ = HousekeepingAsync();
+        Loaded += (_, _) => { if (Welcome.Visibility == Visibility.Visible) LetsGoButton.Focus(); };
     }
 
-    private string SelectedRoot => DriveBox.SelectedItem as string ?? @"C:\";
+    private DriveItem SelectedDrive => DriveBox.SelectedItem as DriveItem ?? DriveItem.Current()[0];
+
+    private void RefreshDrives()
+    {
+        var previous = (DriveBox.SelectedItem as DriveItem)?.Label;
+        var items = DriveItem.Current();
+        DriveBox.ItemsSource = items;
+        DriveBox.SelectedItem = items.FirstOrDefault(i => i.Label == previous) ?? items[0];
+    }
+
+    private void LetsGo_Click(object sender, RoutedEventArgs e)
+    {
+        var fade = new System.Windows.Media.Animation.DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(220));
+        fade.Completed += (_, _) => Welcome.Visibility = Visibility.Collapsed;
+        Welcome.BeginAnimation(OpacityProperty, fade);
+    }
+
+    private void SetTheme_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (SetTheme.SelectedIndex < 0) return;
+        var choice = (AppTheme)SetTheme.SelectedIndex;
+        if (choice == _settings.Theme) return;
+        _settings.Theme = choice;
+        _settings.Save();
+        ThemeManager.Apply(choice);
+    }
+
+    /// <summary>One click flips between light and dark (the Settings page still offers "Match Windows").</summary>
+    private void ThemeToggle_Click(object sender, RoutedEventArgs e)
+    {
+        _settings.Theme = ThemeManager.IsDark ? AppTheme.Light : AppTheme.Dark;
+        _settings.Save();
+        ThemeManager.Apply(_settings.Theme);
+        SetTheme.SelectedIndex = (int)_settings.Theme;
+    }
+
+    private void UpdateThemeToggle()
+    {
+        // Segoe Fluent Icons: E706 is a sun, E708 a moon. The button shows where a click takes you.
+        var glyph = ThemeManager.IsDark ? "\uE706" : "\uE708";
+        var tip = ThemeManager.IsDark ? "Switch to light mode" : "Switch to dark mode";
+        foreach (var b in new[] { ThemeToggle, WelcomeThemeToggle })
+        {
+            b.Content = glyph;
+            b.ToolTip = tip;
+            System.Windows.Automation.AutomationProperties.SetName(b, tip);
+        }
+    }
 
     /// <summary>Empty expired vault items and keep the scheduled task pointing at this exe, quietly.</summary>
     private async Task HousekeepingAsync()
@@ -109,11 +165,14 @@ public partial class MainWindow : Window
         if (_cts != null) return;
         _cts = new CancellationTokenSource();
         var ct = _cts.Token;
-        var root = SelectedRoot;
+        var drive = SelectedDrive;
         var progress = new ScanProgress();
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
-        timer.Tick += (_, _) => StatusText.Text =
-            $"{progress.Phase}: {progress.Files:N0} files in {progress.Dirs:N0} folders, {Fmt.Size(progress.Bytes)}";
+        timer.Tick += (_, _) =>
+        {
+            StatusText.Text = $"{progress.Phase}: {progress.Files:N0} files in {progress.Dirs:N0} folders, {Fmt.Size(progress.Bytes)}";
+            WelcomeStatus.Text = $"Getting your drives ready in the background… {progress.Files:N0} files checked";
+        };
 
         SetBusy(true);
         timer.Start();
@@ -121,17 +180,20 @@ public partial class MainWindow : Window
         {
             _usage = UsageSignals.Load();
             var usage = _usage;
-            var (scan, junk, recs, tips) = await Task.Run(() =>
+            var (scan, junk, recs, tips, loc) = await Task.Run(() =>
             {
-                var s = new DiskScanner().Scan(root, 1 << 20, progress, ct);
+                var l = new KnownLocations(); // fresh, so newly plugged-in USB drives are known
+                var s = DiskScanner.ScanMany(drive.Roots, 1 << 20, progress, ct);
                 progress.Phase = "Checking caches and temp files";
                 var j = JunkScanner.Evaluate(JunkCatalog.Rules, ct);
-                var r = new Recommender(_loc, usage).Build(s, status => progress.Phase = status, ct);
-                return (s, j, r, Tips.Find(s));
+                var r = new Recommender(l, usage).Build(s, status => progress.Phase = status, ct);
+                return (s, j, r, Tips.Find(s, l), l);
             }, ct);
 
+            _loc = loc;
             ShowResults(scan, junk, recs, tips);
-            StatusText.Text = $"Scanned {root} in {scan.Elapsed.TotalSeconds:0.0} s.";
+            StatusText.Text = $"Scanned {(drive.IsAll ? "all drives" : drive.Roots[0])} in {scan.Elapsed.TotalSeconds:0.0} s.";
+            WelcomeStatus.Text = $"Ready. {scan.Root.Files:N0} files checked on {(drive.IsAll ? $"{drive.Roots.Count} drives" : drive.Roots[0])}.";
         }
         catch (OperationCanceledException)
         {
@@ -198,7 +260,8 @@ public partial class MainWindow : Window
         // The Recycle Bin is permanent; never pre-tick it.
         foreach (var j in _junk.Where(j => j.Finding.Rule.Kind == JunkKind.RecycleBin)) j.Selected = false;
         JunkGrid.ItemsSource = _junk;
-        JunkTotalText.Text = Fmt.Size(junk.Where(j => j.Rule.Kind != JunkKind.RecycleBin).Sum(j => j.Bytes));
+        // The headline counts only what "Clean junk now" will actually clear.
+        JunkTotalText.Text = Fmt.Size(_junk.Where(j => j.Finding.Rule.Kind != JunkKind.RecycleBin && !j.BlockedWithoutAdmin && !j.Finding.NeedsElevation).Sum(j => j.SizeBytes));
     }
 
     private void ShowRecs(List<Recommendation> recs)
@@ -221,11 +284,20 @@ public partial class MainWindow : Window
     {
         try
         {
-            var d = new DriveInfo(SelectedRoot);
-            long used = d.TotalSize - d.TotalFreeSpace;
-            DriveFreeText.Text = $"{Fmt.Size(d.TotalFreeSpace)} free";
-            DriveBar.Value = d.TotalSize > 0 ? 100.0 * used / d.TotalSize : 0;
-            DriveUsedText.Text = $"{Fmt.Size(used)} used of {Fmt.Size(d.TotalSize)}";
+            var sel = SelectedDrive;
+            long total = 0, free = 0;
+            foreach (var root in sel.Roots)
+            {
+                var d = new DriveInfo(root);
+                if (!d.IsReady) continue;
+                total += d.TotalSize;
+                free += d.TotalFreeSpace;
+            }
+            long used = total - free;
+            DriveCardTitle.Text = sel.IsAll ? $"All {sel.Roots.Count} drives" : "Drive " + sel.Roots[0].TrimEnd('\\');
+            DriveFreeText.Text = $"{Fmt.Size(free)} free";
+            DriveBar.Value = total > 0 ? 100.0 * used / total : 0;
+            DriveUsedText.Text = $"{Fmt.Size(used)} used of {Fmt.Size(total)}";
         }
         catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException)
         {
@@ -262,7 +334,7 @@ public partial class MainWindow : Window
 
     private void TreeRemove_Click(object sender, RoutedEventArgs e)
     {
-        if (Tree.SelectedItem is DirVm { Node: { } node })
+        if (Tree.SelectedItem is DirVm { Node: { IsVirtual: false } node })
             RemoveWithConfirm(new[] { new RemovalTarget(node.FullPath, true, node.Size, "Removed from Space Explorer") });
     }
 
@@ -272,14 +344,14 @@ public partial class MainWindow : Window
         var menu = new ContextMenu();
         var open = new MenuItem { Header = item.IsFolder ? "Open in File Explorer" : "Show in File Explorer" };
         open.Click += (_, _) => Reveal(item.Path, select: !item.IsFolder);
-        var remove = new MenuItem { Header = "Remove to vault (undoable)" };
-        remove.Click += (_, _) =>
-        {
-            long size = item.IsFolder ? 0 : new FileInfo(item.Path).Length;
-            RemoveWithConfirm(new[] { new RemovalTarget(item.Path, item.IsFolder, size, "Removed from the map") });
-        };
         menu.Items.Add(open);
-        menu.Items.Add(remove);
+        if (item.CanRemove)
+        {
+            var remove = new MenuItem { Header = "Remove to vault (undoable)" };
+            remove.Click += (_, _) =>
+                RemoveWithConfirm(new[] { new RemovalTarget(item.Path, item.IsFolder, item.Size, "Removed from the map") });
+            menu.Items.Add(remove);
+        }
         menu.IsOpen = true;
     }
 
@@ -386,7 +458,9 @@ public partial class MainWindow : Window
     {
         try
         {
-            var args = select ? $"/select,\"{path}\"" : $"\"{path}\"";
+            // "This PC" (the all-drives view) has no real path.
+            var args = path == DiskScanner.AllDrivesName ? "shell:MyComputerFolder"
+                : select ? $"/select,\"{path}\"" : $"\"{path}\"";
             Process.Start(new ProcessStartInfo("explorer.exe", args) { UseShellExecute = true });
         }
         catch (Exception ex) when (ex is Win32Exception or FileNotFoundException)

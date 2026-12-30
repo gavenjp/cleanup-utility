@@ -85,7 +85,15 @@ public sealed class Recommender
             var userFiles = candidates.Where(f => !IsInAppFolder(f.FullPath)
                                                   && (_now - _usage.LastUsed(f)).TotalDays >= _opt.MinDuplicateIdleDays);
             foreach (var group in DuplicateFinder.Find(userFiles, _opt.MinDuplicateSize, _opt.MaxDuplicateBytesToHash, status, ct))
-                AddDuplicates(group, recs);
+            {
+                // A copy on another drive (say, a USB stick) is usually a deliberate backup:
+                // only copies on the same drive count as duplicates.
+                foreach (var sameDrive in group.GroupBy(f => Path.GetPathRoot(f.FullPath), StringComparer.OrdinalIgnoreCase))
+                {
+                    var copies = sameDrive.ToList();
+                    if (copies.Count > 1) AddDuplicates(copies, recs);
+                }
+            }
         }
 
         status?.Invoke("Looking for old build folders");
@@ -152,7 +160,11 @@ public sealed class Recommender
         {
             category = "Old installer"; score = 40; risk = Risk.Low; lowRiskKind = true;
             reasons.Add("Installer you can download again");
-            if (!_loc.IsInProfile(f.FullPath))
+            if (_loc.IsRemovable(f.FullPath))
+            {
+                reasons.Add("On a removable drive");
+            }
+            else if (!_loc.IsInProfile(f.FullPath))
             {
                 // Outside your user folders, installers are often placed there by the PC maker or IT.
                 score -= 10;
@@ -271,7 +283,7 @@ public sealed class Recommender
     private void WalkDevFolders(DirNode node, Dictionary<string, Recommendation> recs, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        if (_loc.IsProtectedSystem(node.FullPath) || IsInAppFolder(node.FullPath + "\\x")) return;
+        if (!node.IsVirtual && (_loc.IsProtectedSystem(node.FullPath) || IsInAppFolder(node.FullPath + "\\x"))) return;
 
         foreach (var child in node.Children)
         {

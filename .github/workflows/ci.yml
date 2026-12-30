@@ -25,19 +25,19 @@ jobs:
 
       - name: Offline check (fails if the app could ever reach the network)
         run: |
-          dotnet src/CleanupUtility.Cli/bin/Release/net8.0-windows/cleanup-cli.dll --verify-offline src/CleanupUtility.App/bin/Release/net8.0-windows
-          dotnet src/CleanupUtility.Cli/bin/Release/net8.0-windows/cleanup-cli.dll --verify-offline src/CleanupUtility.Cli/bin/Release/net8.0-windows
+          dotnet src/CleanupUtility.Cli/bin/Release/net8.0-windows/reclaimer-cli.dll --verify-offline src/CleanupUtility.App/bin/Release/net8.0-windows
+          dotnet src/CleanupUtility.Cli/bin/Release/net8.0-windows/reclaimer-cli.dll --verify-offline src/CleanupUtility.Cli/bin/Release/net8.0-windows
 
       - name: Vault self-test (remove, restore, purge, junction safety, refusals)
         shell: pwsh
         run: |
           $env:CLEANUP_UTILITY_DATA = "$env:RUNNER_TEMP\cu-data"
-          dotnet src/CleanupUtility.Cli/bin/Release/net8.0-windows/cleanup-cli.dll --self-test "$env:USERPROFILE\cu-selftest"
+          dotnet src/CleanupUtility.Cli/bin/Release/net8.0-windows/reclaimer-cli.dll --self-test "$env:USERPROFILE\cu-selftest"
 
       - name: Publish portable exe
         run: dotnet publish src/CleanupUtility.App -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:DebugType=none -o publish
 
       - uses: actions/upload-artifact@v4
         with:
-          name: CleanupUtility
-          path: publish/CleanupUtility.exe
+          name: Reclaimer
+          path: publish/Reclaimer.exe

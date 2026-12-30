@@ -75,6 +75,9 @@ public sealed class TreemapView : FrameworkElement
         if (_root == null || w < 8 || h < 8 || _root.Size <= 0) { _bitmap = null; InvalidateVisual(); return; }
 
         var pixels = new int[w * h];
+        // Gaps between folders show the theme's panel color, not black.
+        if (TryFindResource("Panel") is SolidColorBrush panel)
+            Array.Fill(pixels, (panel.Color.R << 16) | (panel.Color.G << 8) | panel.Color.B);
         Layout(_root, new RectD(0, 0, w, h), pixels, w);
 
         _bitmap = new WriteableBitmap(w, h, 96 * _scale, 96 * _scale, PixelFormats.Bgr32, null);
@@ -200,7 +203,7 @@ public sealed class TreemapView : FrameworkElement
 
     protected override void OnRender(DrawingContext dc)
     {
-        dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x1E, 0x21, 0x28)), null, new Rect(RenderSize));
+        dc.DrawRectangle(TryFindResource("Panel") as Brush ?? Brushes.Black, null, new Rect(RenderSize));
         if (_bitmap == null) return;
         dc.DrawImage(_bitmap, new Rect(0, 0, _bitmap.PixelWidth / _scale, _bitmap.PixelHeight / _scale));
         if (_hover >= 0 && _hover < _leaves.Count)
@@ -257,16 +260,19 @@ public sealed class TreemapView : FrameworkElement
         if (target != _root) ZoomRequested?.Invoke(target);
     }
 
-    /// <summary>The path under the mouse, for context menus.</summary>
-    public (string Path, bool IsFolder)? ItemAt(Point p)
+    /// <summary>
+    /// The item under the mouse, for context menus. CanRemove is false for the "[small files]"
+    /// block, whose path is the folder it sits in: removing that would take the whole folder.
+    /// </summary>
+    public (string Path, bool IsFolder, long Size, bool CanRemove)? ItemAt(Point p)
     {
         int hit = HitTest(p);
         if (hit < 0) return null;
         return _leaves[hit].Item switch
         {
-            FileEntry f => (f.FullPath, false),
-            DirNode d => (d.FullPath, true),
-            SmallFiles s => (s.Dir.FullPath, true),
+            FileEntry f => (f.FullPath, false, f.Size, true),
+            DirNode d => (d.FullPath, true, d.Size, !d.IsVirtual),
+            SmallFiles s => (s.Dir.FullPath, true, s.Size, false),
             _ => null,
         };
     }

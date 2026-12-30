@@ -38,7 +38,8 @@ public static class Safety
         if (KnownLocations.Norm(full).Length <= 3) return "a whole drive";
         if (loc.IsBoundary(full)) return "a main user folder";
         if (loc.IsProtectedSystem(full)) return "a Windows or program folder";
-        if (KnownLocations.IsUnder(full, AppPaths.DataDir)) return "this app's own data";
+        if (KnownLocations.IsUnder(full, AppPaths.DataDir) || KnownLocations.IsUnder(full, AppPaths.LegacyDataDir))
+            return "this app's own data";
         if (full.Contains(@"\" + AppPaths.OtherDriveVaultName, StringComparison.OrdinalIgnoreCase)) return "the vault";
         var exe = Environment.ProcessPath;
         if (exe != null && (KnownLocations.IsUnder(exe, full) || string.Equals(exe, full, StringComparison.OrdinalIgnoreCase)))
@@ -92,7 +93,7 @@ public static class Cleaner
                 continue;
             }
 
-            var cutoff = now.AddHours(-r.Rule.MinAgeHours);
+            var cutoff = JunkRule.Cutoff(r.Rule, now);
             foreach (var root in r.Roots)
             {
                 var files = JunkScanner.ListFiles(root, r.Rule.FileGlob, withPaths: true)

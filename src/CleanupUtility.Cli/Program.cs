@@ -2,11 +2,11 @@ using System.Diagnostics;
 using CleanupUtility.Core;
 
 // Read-only report: scans, then prints what the app would show. Deletes nothing.
-// Usage: cleanup-cli <folder-or-drive> [--no-dupes] [--top N]
+// Usage: reclaimer-cli <folder-or-drive> [--no-dupes] [--top N]
 
 if (args.Length == 0)
 {
-    Console.WriteLine("Usage: cleanup-cli <folder-or-drive> [--no-dupes] [--top N]");
+    Console.WriteLine("Usage: reclaimer-cli <folder-or-drive> [--no-dupes] [--top N]");
     return 1;
 }
 
@@ -50,7 +50,10 @@ int ti = Array.IndexOf(args, "--top");
 if (ti >= 0 && ti + 1 < args.Length) top = int.Parse(args[ti + 1]);
 
 var sw = Stopwatch.StartNew();
-var scan = new DiskScanner().Scan(root, 1 << 20, null, CancellationToken.None);
+var roots = root.Equals("all", StringComparison.OrdinalIgnoreCase)
+    ? Drives.Usable().Select(d => d.RootDirectory.FullName).ToList()
+    : new List<string> { root };
+var scan = DiskScanner.ScanMany(roots, 1 << 20, null, CancellationToken.None);
 Console.WriteLine($"Scanned {root}: {scan.Root.Files:N0} files, {Fmt.Size(scan.Root.Size)}, " +
                   $"{scan.DeniedDirs:N0} folders denied, {scan.Files.Count:N0} files tracked, {scan.Elapsed.TotalSeconds:0.0}s");
 

@@ -1,9 +1,10 @@
-﻿<Window x:Class="CleanupUtility.App.MainWindow"
+<Window x:Class="CleanupUtility.App.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:CleanupUtility.App"
-        Title="Cleanup Utility" Width="1240" Height="800" MinWidth="960" MinHeight="600"
-        Background="{StaticResource Bg}" WindowStartupLocation="CenterScreen"
+        Title="Reclaimer" Width="1240" Height="800" MinWidth="960" MinHeight="600"
+        Icon="Assets/app.ico"
+        Background="{DynamicResource Bg}" WindowStartupLocation="CenterScreen"
         FontFamily="Segoe UI" FontSize="13">
   <Grid>
     <Grid.ColumnDefinitions>
@@ -12,9 +13,19 @@
     </Grid.ColumnDefinitions>
 
     <!-- Navigation -->
-    <DockPanel Background="{StaticResource Panel}">
+    <DockPanel Background="{DynamicResource Panel}">
       <StackPanel DockPanel.Dock="Top" Margin="0,18,0,0">
-        <TextBlock Text="Cleanup Utility" FontSize="17" FontWeight="SemiBold" Margin="22,0,0,2"/>
+        <Grid Margin="18,0,12,2">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto"/>
+            <ColumnDefinition Width="*"/>
+            <ColumnDefinition Width="Auto"/>
+          </Grid.ColumnDefinitions>
+          <Image Source="Assets/logo.png" Width="24" Height="24" Margin="0,0,8,0" VerticalAlignment="Center"
+                 RenderOptions.BitmapScalingMode="HighQuality"/>
+          <TextBlock Grid.Column="1" Text="Reclaimer" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center"/>
+          <Button x:Name="ThemeToggle" Grid.Column="2" Style="{StaticResource IconButton}" Click="ThemeToggle_Click"/>
+        </Grid>
         <TextBlock x:Name="VersionText" Style="{StaticResource SubText}" Margin="22,0,0,18" FontSize="11"/>
         <RadioButton x:Name="NavOverview" Style="{StaticResource Nav}" Content="Overview" IsChecked="True" Checked="Nav_Checked"/>
         <RadioButton x:Name="NavExplorer" Style="{StaticResource Nav}" Content="Space Explorer" Checked="Nav_Checked"/>
@@ -26,10 +37,10 @@
         <RadioButton x:Name="NavSettings" Style="{StaticResource Nav}" Content="Settings and privacy" Checked="Nav_Checked"/>
       </StackPanel>
       <StackPanel DockPanel.Dock="Bottom" VerticalAlignment="Bottom" Margin="18">
-        <Border Background="#1A2E25" CornerRadius="6" Padding="10,8" Margin="0,0,0,12" Cursor="Hand"
+        <Border Background="{DynamicResource GoodBg}" CornerRadius="6" Padding="10,8" Margin="0,0,0,12" Cursor="Hand"
                 MouseLeftButtonUp="PrivacyBadge_Click" ToolTip="See how this is guaranteed">
           <StackPanel>
-            <TextBlock Text="Runs 100% offline" FontWeight="SemiBold" Foreground="{StaticResource Good}"/>
+            <TextBlock Text="Runs 100% offline" FontWeight="SemiBold" Foreground="{DynamicResource Good}"/>
             <TextBlock Text="No accounts, no tracking. Nothing leaves this PC." Style="{StaticResource SubText}" FontSize="11"/>
           </StackPanel>
         </Border>
@@ -57,13 +68,13 @@
             <TextBlock x:Name="StatusText" Text="Scanning only reads; nothing is changed until you clean."
                        Style="{StaticResource SubText}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
             <ProgressBar x:Name="Busy" Height="3" Margin="0,6,0,0" IsIndeterminate="True" Visibility="Collapsed"
-                         Foreground="{StaticResource Accent}" Background="Transparent" BorderThickness="0"/>
+                         Foreground="{DynamicResource Accent}" Background="Transparent" BorderThickness="0"/>
           </StackPanel>
         </DockPanel>
       </Border>
 
       <!-- Result banner with Undo -->
-      <Border x:Name="Banner" Grid.Row="1" Background="#1A2E25" BorderBrush="#2E5A45" BorderThickness="1"
+      <Border x:Name="Banner" Grid.Row="1" Background="{DynamicResource GoodBg}" BorderBrush="{DynamicResource GoodLine}" BorderThickness="1"
               CornerRadius="8" Padding="14,10" Margin="0,0,0,12" Visibility="Collapsed">
         <DockPanel>
           <Button DockPanel.Dock="Right" Content="Dismiss" Margin="8,0,0,0" Click="BannerDismiss_Click"/>
@@ -79,10 +90,10 @@
             <WrapPanel>
               <Border Style="{StaticResource Card}" Width="290">
                 <StackPanel>
-                  <TextBlock Text="Drive" Style="{StaticResource SubText}"/>
+                  <TextBlock x:Name="DriveCardTitle" Text="Drive" Style="{StaticResource SubText}"/>
                   <TextBlock x:Name="DriveFreeText" Text="–" FontSize="22" FontWeight="SemiBold" Margin="0,4"/>
-                  <ProgressBar x:Name="DriveBar" Height="8" Maximum="100" Foreground="{StaticResource Accent}"
-                               Background="{StaticResource Panel2}" BorderThickness="0"/>
+                  <ProgressBar x:Name="DriveBar" Height="8" Maximum="100" Foreground="{DynamicResource Accent}"
+                               Background="{DynamicResource Panel2}" BorderThickness="0"/>
                   <TextBlock x:Name="DriveUsedText" Style="{StaticResource SubText}" Margin="0,6,0,0"/>
                 </StackPanel>
               </Border>
@@ -90,7 +101,7 @@
                 <StackPanel>
                   <TextBlock Text="Junk you can clear" Style="{StaticResource SubText}"/>
                   <TextBlock x:Name="JunkTotalText" Text="–" FontSize="22" FontWeight="SemiBold" Margin="0,4"
-                             Foreground="{StaticResource Good}"/>
+                             Foreground="{DynamicResource Good}"/>
                   <TextBlock Text="Caches and temp files that apps rebuild by themselves." Style="{StaticResource SubText}"/>
                   <Button x:Name="CleanJunkNowButton" Content="Clean junk now" Style="{StaticResource PrimaryButton}"
                           Margin="0,10,0,0" HorizontalAlignment="Left" Click="CleanJunkNow_Click" IsEnabled="False"/>
@@ -100,7 +111,7 @@
                 <StackPanel>
                   <TextBlock Text="Recommended for review" Style="{StaticResource SubText}"/>
                   <TextBlock x:Name="RecTotalText" Text="–" FontSize="22" FontWeight="SemiBold" Margin="0,4"
-                             Foreground="{StaticResource Warn}"/>
+                             Foreground="{DynamicResource Warn}"/>
                   <TextBlock x:Name="RecSubText" Text="Old installers, duplicates and stale build folders."
                              Style="{StaticResource SubText}"/>
                   <Button Content="Review" Margin="0,10,0,0" HorizontalAlignment="Left" Click="GoRecs_Click"/>
@@ -141,7 +152,7 @@
                   <Border Style="{StaticResource Card}">
                     <DockPanel>
                       <TextBlock DockPanel.Dock="Right" Text="{Binding SizeText}" FontWeight="SemiBold"
-                                 Foreground="{StaticResource Warn}" VerticalAlignment="Center" Margin="12,0,0,0"/>
+                                 Foreground="{DynamicResource Warn}" VerticalAlignment="Center" Margin="12,0,0,0"/>
                       <StackPanel>
                         <TextBlock Text="{Binding Title}" FontWeight="SemiBold"/>
                         <TextBlock Text="{Binding Detail}" Style="{StaticResource SubText}"/>
@@ -176,20 +187,20 @@
             <TreeView.ItemContainerStyle>
               <Style TargetType="TreeViewItem">
                 <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}"/>
-                <Setter Property="Foreground" Value="{StaticResource Text}"/>
+                <Setter Property="Foreground" Value="{DynamicResource Text}"/>
                 <Setter Property="Padding" Value="2,3"/>
               </Style>
             </TreeView.ItemContainerStyle>
             <TreeView.ItemTemplate>
               <HierarchicalDataTemplate DataType="{x:Type local:DirVm}" ItemsSource="{Binding Children}">
                 <StackPanel Orientation="Horizontal">
-                  <Border Width="72" Height="8" Background="{StaticResource Panel2}" CornerRadius="2" VerticalAlignment="Center">
-                    <Border Width="{Binding BarWidth}" HorizontalAlignment="Left" Background="{StaticResource Accent}" CornerRadius="2"/>
+                  <Border Width="72" Height="8" Background="{DynamicResource Panel2}" CornerRadius="2" VerticalAlignment="Center">
+                    <Border Width="{Binding BarWidth}" HorizontalAlignment="Left" Background="{DynamicResource Accent}" CornerRadius="2"/>
                   </Border>
                   <TextBlock Text="{Binding SizeText}" Width="78" TextAlignment="Right" Margin="8,0"/>
-                  <TextBlock Text="{Binding PercentText}" Width="48" TextAlignment="Right" Foreground="{StaticResource Sub}" Margin="0,0,12,0"/>
+                  <TextBlock Text="{Binding PercentText}" Width="48" TextAlignment="Right" Foreground="{DynamicResource Sub}" Margin="0,0,12,0"/>
                   <TextBlock Text="{Binding Name}"/>
-                  <TextBlock Text="{Binding FilesText}" Foreground="{StaticResource Sub}" Margin="12,0,0,0"/>
+                  <TextBlock Text="{Binding FilesText}" Foreground="{DynamicResource Sub}" Margin="12,0,0,0"/>
                 </StackPanel>
               </HierarchicalDataTemplate>
             </TreeView.ItemTemplate>
@@ -206,7 +217,7 @@
             <TextBlock x:Name="MapHoverText" VerticalAlignment="Center" Style="{StaticResource SubText}"
                        TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
           </DockPanel>
-          <Border Grid.Row="4" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="4">
+          <Border Grid.Row="4" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="4">
             <local:TreemapView x:Name="Map" MouseRightButtonUp="Map_RightClick"/>
           </Border>
         </Grid>
@@ -217,7 +228,7 @@
             <TextBlock Text="Largest Files" Style="{StaticResource H1}"/>
             <TextBlock x:Name="FilesSubText" Style="{StaticResource SubText}" Text="The biggest files on the scanned drive."/>
             <DockPanel Margin="0,10,0,0">
-              <TextBlock Text="Search" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{StaticResource Sub}"/>
+              <TextBlock Text="Search" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource Sub}"/>
               <TextBox x:Name="FileSearch" Width="320" HorizontalAlignment="Left" Padding="4" TextChanged="FileSearch_Changed"/>
             </DockPanel>
           </StackPanel>
@@ -294,9 +305,9 @@
             <TextBlock Style="{StaticResource SubText}"
                        Text="Ranked by size, how long since you used it, what kind of file it is, where it lives and whether a copy exists elsewhere. Only ticked items are removed, and they go to the vault so you can undo. Double-click a row to show it in File Explorer."/>
             <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
-              <TextBlock Text="Type" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{StaticResource Sub}"/>
+              <TextBlock Text="Type" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource Sub}"/>
               <ComboBox x:Name="RecCategoryBox" Width="190" SelectionChanged="RecFilter_Changed"/>
-              <TextBlock Text="Risk" VerticalAlignment="Center" Margin="18,0,8,0" Foreground="{StaticResource Sub}"/>
+              <TextBlock Text="Risk" VerticalAlignment="Center" Margin="18,0,8,0" Foreground="{DynamicResource Sub}"/>
               <ComboBox x:Name="RecRiskBox" Width="140" SelectionChanged="RecFilter_Changed"/>
               <Button Content="Tick all low-risk" Margin="18,0,0,0" Click="SelectLowRisk_Click"/>
               <Button Content="Clear ticks" Margin="8,0,0,0" Click="ClearRecs_Click"/>
@@ -314,13 +325,13 @@
               <DataGridTemplateColumn Header="Risk" SortMemberPath="RiskOrder" Width="70">
                 <DataGridTemplateColumn.CellTemplate>
                   <DataTemplate>
-                    <TextBlock x:Name="t" Text="{Binding RiskText}" Foreground="{StaticResource Good}"/>
+                    <TextBlock x:Name="t" Text="{Binding RiskText}" Foreground="{DynamicResource Good}"/>
                     <DataTemplate.Triggers>
                       <DataTrigger Binding="{Binding RiskText}" Value="Medium">
-                        <Setter TargetName="t" Property="Foreground" Value="{StaticResource Warn}"/>
+                        <Setter TargetName="t" Property="Foreground" Value="{DynamicResource Warn}"/>
                       </DataTrigger>
                       <DataTrigger Binding="{Binding RiskText}" Value="High">
-                        <Setter TargetName="t" Property="Foreground" Value="{StaticResource Bad}"/>
+                        <Setter TargetName="t" Property="Foreground" Value="{DynamicResource Bad}"/>
                       </DataTrigger>
                     </DataTemplate.Triggers>
                   </DataTemplate>
@@ -374,6 +385,16 @@
             <TextBlock Text="Settings and privacy" Style="{StaticResource H1}" Margin="0,0,0,12"/>
 
             <Border Style="{StaticResource Card}">
+              <StackPanel Orientation="Horizontal">
+                <StackPanel Width="230">
+                  <TextBlock Text="Appearance" FontWeight="SemiBold" FontSize="15"/>
+                  <TextBlock Text="Changes right away." Style="{StaticResource SubText}"/>
+                </StackPanel>
+                <ComboBox x:Name="SetTheme" Width="170" VerticalAlignment="Center" SelectionChanged="SetTheme_Changed"/>
+              </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource Card}">
               <StackPanel>
                 <TextBlock Text="Auto Clean" FontWeight="SemiBold" FontSize="15"/>
                 <TextBlock Style="{StaticResource SubText}" Margin="0,2,0,10"
@@ -388,7 +409,7 @@
                 <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
                   <TextBlock Text="Also run when free space is below" VerticalAlignment="Center" Width="230"/>
                   <TextBox x:Name="SetLowSpace" Width="60" Padding="3"/>
-                  <TextBlock Text="GB (0 = off)" VerticalAlignment="Center" Margin="8,0" Foreground="{StaticResource Sub}"/>
+                  <TextBlock Text="GB (0 = off)" VerticalAlignment="Center" Margin="8,0" Foreground="{DynamicResource Sub}"/>
                 </StackPanel>
                 <CheckBox x:Name="SetNotify" Content="Show a notification after it cleans, with a link to undo" Margin="0,10,0,0"/>
                 <CheckBox x:Name="SetAutoRecs" Margin="0,8,0,0"
@@ -396,7 +417,7 @@
                 <StackPanel Orientation="Horizontal" Margin="24,6,0,0">
                   <TextBlock Text="Only items scoring at least" VerticalAlignment="Center" Width="206"/>
                   <TextBox x:Name="SetAutoRecScore" Width="60" Padding="3"/>
-                  <TextBlock Text="out of 100" VerticalAlignment="Center" Margin="8,0" Foreground="{StaticResource Sub}"/>
+                  <TextBlock Text="out of 100" VerticalAlignment="Center" Margin="8,0" Foreground="{DynamicResource Sub}"/>
                 </StackPanel>
                 <TextBlock Text="Junk Auto Clean includes" FontWeight="SemiBold" Margin="0,14,0,6"/>
                 <ItemsControl x:Name="SetRules">
@@ -420,17 +441,17 @@
                 <StackPanel Orientation="Horizontal">
                   <TextBlock Text="Keep cleaned junk for" VerticalAlignment="Center" Width="230"/>
                   <TextBox x:Name="SetJunkKeep" Width="60" Padding="3"/>
-                  <TextBlock Text="days (0 = delete right away)" VerticalAlignment="Center" Margin="8,0" Foreground="{StaticResource Sub}"/>
+                  <TextBlock Text="days (0 = delete right away)" VerticalAlignment="Center" Margin="8,0" Foreground="{DynamicResource Sub}"/>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
                   <TextBlock Text="Keep removed files and folders for" VerticalAlignment="Center" Width="230"/>
                   <TextBox x:Name="SetRemovedKeep" Width="60" Padding="3"/>
-                  <TextBlock Text="days (at least 1)" VerticalAlignment="Center" Margin="8,0" Foreground="{StaticResource Sub}"/>
+                  <TextBlock Text="days (at least 1)" VerticalAlignment="Center" Margin="8,0" Foreground="{DynamicResource Sub}"/>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
                   <TextBlock Text="If a drive gets nearly full, empty the oldest vault items to keep" VerticalAlignment="Center" Width="390" TextWrapping="Wrap"/>
                   <TextBox x:Name="SetEmergency" Width="60" Padding="3"/>
-                  <TextBlock Text="GB free (0 = never)" VerticalAlignment="Center" Margin="8,0" Foreground="{StaticResource Sub}"/>
+                  <TextBlock Text="GB free (0 = never)" VerticalAlignment="Center" Margin="8,0" Foreground="{DynamicResource Sub}"/>
                 </StackPanel>
               </StackPanel>
             </Border>
@@ -440,13 +461,13 @@
               <TextBlock x:Name="SettingsSavedText" VerticalAlignment="Center" Margin="12,0" Style="{StaticResource SubText}"/>
             </StackPanel>
 
-            <Border x:Name="PrivacyCard" Style="{StaticResource Card}" BorderBrush="#2E5A45">
+            <Border x:Name="PrivacyCard" Style="{StaticResource Card}" BorderBrush="{DynamicResource GoodLine}">
               <StackPanel>
-                <TextBlock Text="Privacy" FontWeight="SemiBold" FontSize="15" Foreground="{StaticResource Good}"/>
-                <TextBlock Style="{StaticResource SubText}" Margin="0,4,0,0" Foreground="{StaticResource Text}"
-                           Text="Cleanup Utility runs entirely on this PC. It has no accounts, no ads, no telemetry, no crash reporting and no update checks, and it never connects to the internet."/>
+                <TextBlock Text="Privacy" FontWeight="SemiBold" FontSize="15" Foreground="{DynamicResource Good}"/>
+                <TextBlock Style="{StaticResource SubText}" Margin="0,4,0,0" Foreground="{DynamicResource Text}"
+                           Text="Reclaimer runs entirely on this PC. It has no accounts, no ads, no telemetry, no crash reporting and no update checks, and it never connects to the internet."/>
                 <TextBlock Style="{StaticResource SubText}" Margin="0,8,0,0"
-                           Text="This is checked, not just promised: every build is inspected by an automated test that fails if the app references any networking library, calls any Windows networking function, or contains a web address. The source code is open to read."/>
+                           Text="This is checked, not just promised: every build is inspected by an automated test that fails if the app references any networking library, calls any Windows networking function, or contains a web address. Anyone with the source code can run the same check."/>
                 <TextBlock Style="{StaticResource SubText}" Margin="0,8,0,0"
                            Text="What it stores, all on this PC: your settings, snapshot lists, a plain-text activity log, and the undo vault. Nothing else."/>
                 <TextBlock x:Name="DataFolderText" Style="{StaticResource SubText}" Margin="0,8,0,0"/>
@@ -460,6 +481,43 @@
           </StackPanel>
         </ScrollViewer>
       </Grid>
+    </Grid>
+
+    <!-- Welcome screen: shown at every launch; the first scan runs behind it. -->
+    <Grid x:Name="Welcome" Grid.ColumnSpan="2" Background="{DynamicResource Bg}" Panel.ZIndex="10">
+      <Button x:Name="WelcomeThemeToggle" Style="{StaticResource IconButton}" Click="ThemeToggle_Click"
+              HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,14,16,0"/>
+      <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="760">
+        <Image Source="Assets/logo.png" Width="96" Height="96" HorizontalAlignment="Center" Margin="0,0,0,16"
+               RenderOptions.BitmapScalingMode="HighQuality"/>
+        <TextBlock Text="Reclaimer" FontSize="40" FontWeight="Bold" HorizontalAlignment="Center"/>
+        <TextBlock Text="Find what's filling your drives, clean it automatically, and undo anything."
+                   Style="{StaticResource SubText}" FontSize="16" HorizontalAlignment="Center" TextAlignment="Center" Margin="0,8,0,32"/>
+        <UniformGrid Columns="3" Margin="0,0,0,36">
+          <Border Style="{StaticResource Card}" Margin="6">
+            <StackPanel>
+              <TextBlock Text="Runs 100% offline" FontWeight="SemiBold" FontSize="15" Foreground="{DynamicResource Good}"/>
+              <TextBlock Text="No accounts, no tracking. Nothing ever leaves this PC." Style="{StaticResource SubText}" Margin="0,4,0,0"/>
+            </StackPanel>
+          </Border>
+          <Border Style="{StaticResource Card}" Margin="6">
+            <StackPanel>
+              <TextBlock Text="Everything is undoable" FontWeight="SemiBold" FontSize="15" Foreground="{DynamicResource Accent}"/>
+              <TextBlock Text="Cleaned files wait in a vault so you can put them back." Style="{StaticResource SubText}" Margin="0,4,0,0"/>
+            </StackPanel>
+          </Border>
+          <Border Style="{StaticResource Card}" Margin="6">
+            <StackPanel>
+              <TextBlock Text="Hands-free" FontWeight="SemiBold" FontSize="15" Foreground="{DynamicResource Warn}"/>
+              <TextBlock Text="Auto Clean keeps junk away on its own schedule." Style="{StaticResource SubText}" Margin="0,4,0,0"/>
+            </StackPanel>
+          </Border>
+        </UniformGrid>
+        <Button x:Name="LetsGoButton" Content="Let's Go!" Style="{StaticResource PrimaryButton}" IsDefault="True"
+                FontSize="20" Padding="56,14" HorizontalAlignment="Center" Click="LetsGo_Click"/>
+        <TextBlock x:Name="WelcomeStatus" Style="{StaticResource SubText}" HorizontalAlignment="Center" Margin="0,18,0,0"
+                   Text="Getting your drives ready in the background…"/>
+      </StackPanel>
     </Grid>
   </Grid>
 </Window>

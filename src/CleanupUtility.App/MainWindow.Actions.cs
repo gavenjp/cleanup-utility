@@ -14,7 +14,7 @@ public partial class MainWindow
     private void CleanJunkNow_Click(object sender, RoutedEventArgs e)
     {
         // One click: everything except the Recycle Bin, which is permanent.
-        var rules = _junk.Where(j => j.SizeBytes > 0 && !j.Finding.NeedsElevation && j.Finding.Rule.Kind != JunkKind.RecycleBin)
+        var rules = _junk.Where(j => j.SizeBytes > 0 && !j.Finding.NeedsElevation && !j.BlockedWithoutAdmin && j.Finding.Rule.Kind != JunkKind.RecycleBin)
             .Select(j => j.Finding.Rule).ToList();
         _ = CleanJunkAsync(rules);
     }
@@ -222,7 +222,7 @@ public partial class MainWindow
     private void RefreshAutoCard()
     {
         AutoStateText.Text = _settings.AutoCleanEnabled ? "On" : "Off";
-        AutoStateText.Foreground = (System.Windows.Media.Brush)FindResource(_settings.AutoCleanEnabled ? "Good" : "Text");
+        AutoStateText.SetResourceReference(ForegroundProperty, _settings.AutoCleanEnabled ? "Good" : "Text");
         AutoToggleButton.Content = _settings.AutoCleanEnabled ? "Turn off" : "Turn on Auto Clean";
         var when = _settings.Schedule == AutoSchedule.Daily ? "Every day" : "Every Sunday";
         AutoDetailText.Text = _settings.AutoCleanEnabled
@@ -261,6 +261,8 @@ public partial class MainWindow
     private void LoadSettingsIntoForm()
     {
         var s = _settings;
+        if (SetTheme.ItemsSource == null) SetTheme.ItemsSource = new[] { "Match Windows", "Light", "Dark" };
+        SetTheme.SelectedIndex = (int)s.Theme;
         SetAutoEnabled.IsChecked = s.AutoCleanEnabled;
         SetSchedule.ItemsSource = new[] { "Every day", "Every week" };
         SetSchedule.SelectedIndex = s.Schedule == AutoSchedule.Daily ? 0 : 1;
@@ -320,6 +322,7 @@ public partial class MainWindow
         AutoCleanSchedule.Unregister(out _);
         foreach (var v in AppPaths.AllVaultRoots().ToList()) SafeDelete.Tree(v);
         SafeDelete.Tree(AppPaths.DataDir);
+        if (Directory.Exists(AppPaths.LegacyDataDir)) SafeDelete.Tree(AppPaths.LegacyDataDir);
         _settings = new Settings();
         LoadSettingsIntoForm();
         RefreshAutoCard();

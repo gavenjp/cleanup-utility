@@ -29,12 +29,14 @@ internal static class OfflineCheck
     private static readonly string[] Schemes =
         new[] { "http", "https", "ftp", "ws", "wss" }.Select(s => s + ":" + new string('/', 2)).ToArray();
 
+    // The app (Reclaimer.exe/.dll), the CLI (reclaimer-cli) and the shared CleanupUtility.Core.dll.
+    private static readonly string[] OwnFiles = { "Reclaimer", "reclaimer-cli", "CleanupUtility" };
+
     public static int Run(string dir)
     {
         var files = Directory.EnumerateFiles(dir, "*.*")
             .Where(f => (f.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
-                        && (Path.GetFileName(f).StartsWith("CleanupUtility", StringComparison.OrdinalIgnoreCase)
-                            || Path.GetFileName(f).StartsWith("cleanup-cli", StringComparison.OrdinalIgnoreCase)))
+                        && OwnFiles.Any(p => Path.GetFileName(f).StartsWith(p, StringComparison.OrdinalIgnoreCase)))
             .ToList();
 
         int problems = 0, checkedCount = 0;

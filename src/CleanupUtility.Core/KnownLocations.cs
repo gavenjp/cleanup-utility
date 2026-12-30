@@ -24,6 +24,12 @@ public sealed class KnownLocations
         @"\GOG Galaxy\", @"\Riot Games\", @"\Battle.net\", @"\EA Games\", @"\Ubisoft\",
     };
 
+    private readonly HashSet<string> _removableRoots = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Folders on Windows installation USB drives (sources, boot, efi...). Deleting them breaks the installer.</summary>
+    public IReadOnlyList<string> InstallMediaFolders { get; }
+    public IReadOnlyList<string> InstallMediaRoots { get; }
+
     public string Profile { get; }
     public string AppData { get; }
     public string Downloads { get; }
@@ -74,7 +80,43 @@ public sealed class KnownLocations
             .Select(Norm)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToArray();
+
+        var mediaRoots = new List<string>();
+        var mediaFolders = new List<string>();
+        foreach (var d in Drives.Usable())
+        {
+            var root = d.RootDirectory.FullName;
+            if (d.DriveType == DriveType.Removable) _removableRoots.Add(root);
+            if (IsWindowsInstallMedia(root))
+            {
+                mediaRoots.Add(root);
+                foreach (var f in new[] { "sources", "boot", "efi", "support", "x64", "x86" })
+                {
+                    var p = Path.Combine(root, f);
+                    if (Directory.Exists(p)) mediaFolders.Add(p);
+                }
+            }
+        }
+        InstallMediaRoots = mediaRoots;
+        InstallMediaFolders = mediaFolders;
     }
+
+    private static bool IsWindowsInstallMedia(string root)
+    {
+        try
+        {
+            return File.Exists(Path.Combine(root, "bootmgr"))
+                && Directory.Exists(Path.Combine(root, "sources"))
+                && Directory.EnumerateFiles(Path.Combine(root, "sources"), "install.*")
+                    .Any(f => f.EndsWith(".esd", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".wim", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".swm", StringComparison.OrdinalIgnoreCase));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    public bool IsRemovable(string path) =>
+        Path.GetPathRoot(path) is { } root && _removableRoots.Contains(root);
+
+    public bool IsInstallMedia(string path) => InstallMediaFolders.Any(f => IsUnder(path, f));
 
     public static string Norm(string path) => path.Length <= 3 ? path : path.TrimEnd('\\', '/');
 
@@ -91,6 +133,7 @@ public sealed class KnownLocations
     public bool IsProtectedSystem(string path)
     {
         foreach (var r in SystemRoots) if (IsUnder(path, r)) return true;
+        foreach (var r in InstallMediaFolders) if (IsUnder(path, r)) return true;
         foreach (var s in ProtectedSegments)
             if (path.Contains(s, StringComparison.OrdinalIgnoreCase)) return true;
         return false;

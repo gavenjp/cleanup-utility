@@ -1,6 +1,6 @@
 # Privacy
 
-**Cleanup Utility runs entirely on your PC. It cannot send anything anywhere.**
+**Reclaimer runs entirely on your PC. It cannot send anything anywhere.**
 
 - No accounts, sign-ins or licence keys
 - No telemetry, analytics or crash reporting
@@ -12,7 +12,7 @@
 
 This is checked on every build, not just promised.
 
-`cleanup-cli --verify-offline <build folder>` reads the compiled app and fails if it finds any of these:
+`reclaimer-cli --verify-offline <build folder>` reads the compiled app and fails if it finds any of these:
 
 - a reference to a .NET networking library: HTTP, sockets, web requests, WebSockets, mail, DNS, ping and others
 - a call into a Windows networking DLL: `wininet`, `winhttp`, `ws2_32`, `urlmon` and others
@@ -28,7 +28,7 @@ The only other programs the app starts are on your PC:
 
 ## What it stores, all on your PC
 
-Everything is in `%LOCALAPPDATA%\CleanupUtility`:
+Everything is in `%LOCALAPPDATA%\Reclaimer` (versions before the rename used `%LOCALAPPDATA%\CleanupUtility`; it is renamed automatically):
 
 | File | What it is |
 |---|---|

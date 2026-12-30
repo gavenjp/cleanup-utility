@@ -13,7 +13,7 @@ public partial class App : Application
         DispatcherUnhandledException += (_, ex) =>
         {
             ActivityLog.Write("Unexpected error: " + ex.Exception);
-            MessageBox.Show(ex.Exception.Message, "Cleanup Utility hit an unexpected error");
+            MessageBox.Show(ex.Exception.Message, "Reclaimer hit an unexpected error");
             ex.Handled = true;
         };
 
@@ -25,6 +25,7 @@ public partial class App : Application
         }
 
         var page = e.Args.SkipWhile(a => a != "--page").Skip(1).FirstOrDefault();
+        ThemeManager.Apply(Settings.Load().Theme);
         new MainWindow(page).Show();
     }
 
@@ -56,7 +57,7 @@ public partial class App : Application
         var icon = new System.Windows.Forms.NotifyIcon
         {
             Icon = System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!) ?? System.Drawing.SystemIcons.Application,
-            Text = "Cleanup Utility",
+            Text = AppPaths.AppName,
             Visible = true,
         };
         void OpenSnapshots()

@@ -103,7 +103,9 @@ public static class AutoClean
 /// <summary>Registers Auto Clean with Windows Task Scheduler for the current user (no administrator needed).</summary>
 public static class AutoCleanSchedule
 {
-    public const string TaskName = "Cleanup Utility Auto Clean";
+    public const string TaskName = "Reclaimer Auto Clean";
+    /// <summary>The task's name before the rename; removed whenever the new one is set up.</summary>
+    private const string LegacyTaskName = "Cleanup Utility Auto Clean";
 
     public static bool Register(Settings s, string exePath, out string error)
     {
@@ -140,11 +142,13 @@ public static class AutoCleanSchedule
             </Task>
             """;
         // Both triggers run the same command; AutoClean.IsDue() decides whether a wake-up cleans.
-        var file = Path.Combine(Path.GetTempPath(), $"cleanup-utility-task-{Guid.NewGuid():N}.xml");
+        var file = Path.Combine(Path.GetTempPath(), $"reclaimer-task-{Guid.NewGuid():N}.xml");
         try
         {
             File.WriteAllText(file, xml, Encoding.Unicode);
-            return RunSchtasks($"/Create /TN \"{TaskName}\" /XML \"{file}\" /F", out error);
+            bool ok = RunSchtasks($"/Create /TN \"{TaskName}\" /XML \"{file}\" /F", out error);
+            if (ok) RemoveLegacy();
+            return ok;
         }
         finally
         {
@@ -152,7 +156,17 @@ public static class AutoCleanSchedule
         }
     }
 
-    public static bool Unregister(out string error) => RunSchtasks($"/Delete /TN \"{TaskName}\" /F", out error);
+    public static bool Unregister(out string error)
+    {
+        RemoveLegacy();
+        return RunSchtasks($"/Delete /TN \"{TaskName}\" /F", out error);
+    }
+
+    private static void RemoveLegacy()
+    {
+        if (RunSchtasks($"/Query /TN \"{LegacyTaskName}\"", out _))
+            RunSchtasks($"/Delete /TN \"{LegacyTaskName}\" /F", out _);
+    }
 
     public static bool IsRegistered() => RunSchtasks($"/Query /TN \"{TaskName}\"", out _);
 

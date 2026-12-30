@@ -1,19 +1,22 @@
-# Cleanup Utility
+# Reclaimer
 
-A small, portable Windows app that finds what is filling your drive, cleans it automatically, and lets you undo any cleanup.
+Take your disk space back. Reclaimer is a small, portable Windows disk cleaner: it finds what is filling your drives, cleans junk automatically, and lets you undo any cleanup.
+
+*(Called "Cleanup Utility" up to version 0.2. On first start, the new version moves its data folder over and removes the old scheduled task, and existing snapshots keep working.)*
 
 **Runs 100% offline.** No accounts, no telemetry, no network access. Every build is checked automatically to prove it; see [PRIVACY.md](PRIVACY.md).
 
 ## What it does
 
 ### See what is using space
+- **Every drive:** internal drives and plugged-in USB sticks or SD cards, one at a time or **All drives** together, which are scanned in parallel. Network drives are left out because they can be shared with other people. Windows installation USBs are detected, and their installer files are protected.
 - **Space Explorer:** every folder, sorted by size, with a squarified **treemap**. Colors show file kind; double-click to zoom; right-click to open or remove. Skips junctions so nothing is counted twice. Counts OneDrive online-only files as 0 bytes, since they use no disk space.
 - **Largest Files:** the biggest files on the drive, searchable, with last-used dates.
 - **File Types:** every file grouped by extension, with size, share and count.
 - **Export CSV** of every folder and large file.
 
 ### Clean junk, hands-free
-- **Junk rules** cover temp folders, browser caches (Chrome, Edge, Brave, Firefox), app caches (VS Code, Discord, Slack, Teams), GPU shader caches, crash dumps, Windows Update downloads, Delivery Optimization, developer package caches and the Recycle Bin. Files changed recently are always left alone, and files in use are skipped.
+- **Junk rules** cover temp folders, browser caches (Chrome, Edge, Brave, Firefox), app caches (VS Code, Discord, Slack, Teams), iPhone and iPad update files left by iTunes, Google updater downloads, Mac leftovers on USB drives, GPU shader caches, crash dumps, Windows Update downloads, Delivery Optimization, developer package caches and the Recycle Bin. Files changed recently are always left alone, and files in use are skipped.
 - **Clean junk now** is one click on the Overview.
 - **Auto Clean** runs through Windows Task Scheduler. It runs daily or weekly, plus 10 minutes after you sign in whenever free space is low. It runs at background priority and never on battery, and missed runs catch up when the PC is back on. A notification shows what was freed, with a link to undo. Optionally, it also moves high-scoring, low-risk recommendations to the vault.
 
@@ -35,6 +38,11 @@ Larger files and folders are scored 0–100 from:
 - **Safety checks at the moment of removal:** drives, main user folders, Windows and program folders, links, system files, the vault and the app itself can never be removed, whatever the scan said.
 - Emptying the Recycle Bin is the one permanent action. It is never pre-selected, it asks first, and Auto Clean skips it by default.
 
+### Looks
+- A welcome screen at every launch; the first scan runs behind it.
+- Light and dark themes, switched with the sun/moon button beside the app name (always visible). **Settings** also offers **Match Windows**, which follows your Windows setting live. The title bar, dropdowns and text boxes follow the theme.
+- Slim scroll bars that stay faint until you point at a list, and widen when you grab them.
+
 ## Build
 
 Requires the .NET 8 SDK.
@@ -44,15 +52,23 @@ dotnet build -c Release
 dotnet publish src/CleanupUtility.App -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:DebugType=none -o publish
 ```
 
-`CleanupUtility.exe` is a single portable file (about 300 KB). It needs the .NET 8 Desktop Runtime; Windows offers to install it on first run if it is missing.
+`Reclaimer.exe` is a single portable file (about 400 KB). It needs the .NET 8 Desktop Runtime; Windows offers to install it on first run if it is missing.
 
 ### Checks
 
 ```
-cleanup-cli --verify-offline src/CleanupUtility.App/bin/Release/net8.0-windows   # proves no network access
+reclaimer-cli --verify-offline src/CleanupUtility.App/bin/Release/net8.0-windows   # proves no network access
 set CLEANUP_UTILITY_DATA=%TEMP%\cu-test
-cleanup-cli --self-test %USERPROFILE%\cu-selftest                               # vault safety on throwaway files
-cleanup-cli C:\                                                                  # text report, deletes nothing
+reclaimer-cli --self-test %USERPROFILE%\cu-selftest                               # vault safety on throwaway files
+reclaimer-cli C:\                                                                  # text report, deletes nothing
+```
+
+The source projects keep their original `CleanupUtility.*` names; only the app, the CLI and what you see were renamed.
+
+The icon is drawn by `src/CleanupUtility.App/Assets/make-icon.ps1`:
+
+```
+powershell -File make-icon.ps1 -OutIco app.ico -PreviewPng logo.png
 ```
 
 ## Roadmap

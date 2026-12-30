@@ -85,11 +85,17 @@ public sealed class DirVm
 
 public sealed class JunkVm : SelectableRow
 {
+    public static readonly bool IsAdmin = new System.Security.Principal.WindowsPrincipal(
+        System.Security.Principal.WindowsIdentity.GetCurrent()).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
+
     public JunkVm(JunkFinding f)
     {
         Finding = f;
-        Selected = f.Bytes > 0 && !f.NeedsElevation;
+        Selected = f.Bytes > 0 && !f.NeedsElevation && !BlockedWithoutAdmin;
     }
+
+    /// <summary>Readable, but only an administrator can delete it.</summary>
+    public bool BlockedWithoutAdmin => Finding.Rule.NeedsAdmin && !IsAdmin;
 
     public JunkFinding Finding { get; }
     public string Name => Finding.Rule.Name;
@@ -105,6 +111,7 @@ public sealed class JunkVm : SelectableRow
         {
             var parts = new List<string>();
             if (Finding.NeedsElevation) parts.Add("Needs administrator to read");
+            else if (BlockedWithoutAdmin && Finding.Bytes > 0) parts.Add("Cleaning needs administrator (Restart as administrator)");
             if (Finding.SkippedRecentFiles > 0)
                 parts.Add($"{Finding.SkippedRecentFiles:N0} recent files ({Fmt.Size(Finding.SkippedRecentBytes)}) left alone");
             return string.Join(" · ", parts);
@@ -211,6 +218,28 @@ public sealed class RuleToggleVm : Notify
     public string Name => Rule.Name;
     public string Note => Rule.Kind == JunkKind.RecycleBin ? "Emptying is permanent, so it is off by default" : Rule.Description;
     public bool Included { get => _included; set { _included = value; Raise(); } }
+}
+
+/// <summary>An entry in the drive picker: one drive, or "All drives".</summary>
+public sealed class DriveItem
+{
+    public DriveItem(string label, IReadOnlyList<string> roots) { Label = label; Roots = roots; }
+    public string Label { get; }
+    public IReadOnlyList<string> Roots { get; }
+    public bool IsAll => Roots.Count > 1;
+    public override string ToString() => Label;
+
+    public static List<DriveItem> Current()
+    {
+        var drives = Drives.Usable().ToList();
+        var list = new List<DriveItem>();
+        if (drives.Count > 1)
+            list.Add(new DriveItem($"All drives ({string.Join(", ", drives.Select(d => d.Name.TrimEnd('\\')))})",
+                drives.Select(d => d.RootDirectory.FullName).ToList()));
+        list.AddRange(drives.Select(d => new DriveItem(Drives.Describe(d), new[] { d.RootDirectory.FullName })));
+        if (list.Count == 0) list.Add(new DriveItem(@"C:\", new[] { @"C:\" }));
+        return list;
+    }
 }
 
 public sealed class TipVm
