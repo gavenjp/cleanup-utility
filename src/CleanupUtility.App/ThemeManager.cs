@@ -16,6 +16,8 @@ public static class ThemeManager
     private const int DwmUseImmersiveDarkMode = 20;
     private const int DwmCaptionColor = 35; // Windows 11; ignored on Windows 10
     private const int DwmTextColor = 36;
+    private const int DwmCornerPreference = 33; // Windows 11
+    private const int DwmCornerRound = 2;
 
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
@@ -54,6 +56,8 @@ public static class ThemeManager
         var hwnd = new WindowInteropHelper(w).EnsureHandle();
         int dark = IsDark ? 1 : 0;
         DwmSetWindowAttribute(hwnd, DwmUseImmersiveDarkMode, ref dark, sizeof(int));
+        int round = DwmCornerRound;
+        DwmSetWindowAttribute(hwnd, DwmCornerPreference, ref round, sizeof(int)); // ignored on Windows 10
 
         if (Application.Current.TryFindResource("BgColor") is Color bg)
         {

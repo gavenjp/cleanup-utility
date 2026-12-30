@@ -64,13 +64,16 @@ public static class Cleaner
     /// restored; with 0 they are deleted. Files changed inside a rule's minimum age, or in
     /// use, are left alone.
     /// </summary>
+    /// <param name="onlyDrives">Drive roots (e.g. C:\) to clean; anything on other drives is left
+    /// alone. Null cleans wherever the rules point.</param>
     public static CleanOutcome CleanJunk(IEnumerable<JunkRule> rules, int keepDays, SnapshotKind kind,
-        Action<string>? status, CancellationToken ct)
+        Action<string>? status, CancellationToken ct, IReadOnlyCollection<string>? onlyDrives = null)
     {
         var snap = Snapshot.Create(kind, kind == SnapshotKind.AutoClean ? "Auto Clean: junk" : "Junk cleanup", keepDays);
         var outcome = new CleanOutcome { Snapshot = snap };
         var vaulted = new List<string>();
         var now = DateTime.UtcNow;
+        bool Allowed(string path) => JunkScanner.OnDrives(path, onlyDrives);
 
         foreach (var r in JunkScanner.Resolve(rules))
         {
@@ -79,22 +82,27 @@ public static class Cleaner
 
             if (r.Rule.Kind == JunkKind.RecycleBin)
             {
-                var (bytes, count) = RecycleBin.Query();
-                if (count > 0 && RecycleBin.Empty())
+                // One bin per drive: empty only the bins on allowed drives.
+                IEnumerable<string?> bins = onlyDrives ?? (IEnumerable<string?>)new string?[] { null };
+                foreach (var bin in bins)
                 {
-                    snap.FreedNow += bytes;
-                    snap.Items.Add(new SnapshotItem
+                    var (bytes, count) = RecycleBin.Query(bin);
+                    if (count > 0 && RecycleBin.Empty(bin))
                     {
-                        OriginalPath = "Recycle Bin", Size = bytes,
-                        Note = $"{count:N0} items emptied permanently",
-                    });
-                    outcome.Done++;
+                        snap.FreedNow += bytes;
+                        snap.Items.Add(new SnapshotItem
+                        {
+                            OriginalPath = bin == null ? "Recycle Bin" : $"Recycle Bin ({bin.TrimEnd('\\')})", Size = bytes,
+                            Note = $"{count:N0} items emptied permanently",
+                        });
+                        outcome.Done++;
+                    }
                 }
                 continue;
             }
 
             var cutoff = JunkRule.Cutoff(r.Rule, now);
-            foreach (var root in r.Roots)
+            foreach (var root in r.Roots.Where(Allowed))
             {
                 var files = JunkScanner.ListFiles(root, r.Rule.FileGlob, withPaths: true)
                     .Where(f => f.WrittenUtc <= cutoff)

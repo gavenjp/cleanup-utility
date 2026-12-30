@@ -7,7 +7,8 @@ namespace CleanupUtility.App;
 
 public partial class MainWindow
 {
-    private Snapshot? _lastSnapshot;
+    private List<Snapshot> _lastSnapshots = new();
+    private List<DriveToggleVm> _autoDrives = new();
 
     // ---- Cleaning junk -------------------------------------------------------------
 
@@ -37,12 +38,13 @@ public partial class MainWindow
         var ct = _cts.Token;
         SetBusy(true);
         int keep = _settings.JunkKeepDays;
+        var drives = _junkDrives; // only the drives you scanned
         try
         {
             var outcome = await Task.Run(() => Cleaner.CleanJunk(rules, keep, SnapshotKind.Junk,
-                s => Dispatcher.BeginInvoke(() => StatusText.Text = s), ct));
+                s => Dispatcher.BeginInvoke(() => StatusText.Text = s), ct, drives));
             ShowBanner(outcome);
-            var junk = await Task.Run(() => JunkScanner.Evaluate(JunkCatalog.Rules, CancellationToken.None));
+            var junk = await Task.Run(() => JunkScanner.Evaluate(JunkCatalog.Rules, CancellationToken.None, drives));
             ShowJunk(junk);
             StatusText.Text = "Junk cleaned.";
         }
@@ -127,11 +129,16 @@ public partial class MainWindow
 
     // ---- Undo banner -------------------------------------------------------------------
 
-    private void ShowBanner(CleanOutcome outcome)
+    private void ShowBanner(CleanOutcome outcome) =>
+        ShowBanner(outcome.Done == 0 ? "Nothing needed cleaning (files in use or changed recently were left alone)." : outcome.Summary(),
+            outcome.Snapshot.Items.Count > 0 ? new[] { outcome.Snapshot } : Array.Empty<Snapshot>());
+
+    /// <summary>One cleanup can make more than one snapshot (Auto Clean: junk, then leftovers); Undo restores them all.</summary>
+    private void ShowBanner(string text, IReadOnlyList<Snapshot> snapshots)
     {
-        _lastSnapshot = outcome.Snapshot.Items.Count > 0 ? outcome.Snapshot : null;
-        BannerText.Text = outcome.Done == 0 ? "Nothing needed cleaning (files in use or changed recently were left alone)." : outcome.Summary();
-        UndoButton.Visibility = _lastSnapshot?.CanRestore == true ? Visibility.Visible : Visibility.Collapsed;
+        _lastSnapshots = snapshots.ToList();
+        BannerText.Text = text;
+        UndoButton.Visibility = _lastSnapshots.Any(s => s.CanRestore) ? Visibility.Visible : Visibility.Collapsed;
         Banner.Visibility = Visibility.Visible;
     }
 
@@ -139,9 +146,13 @@ public partial class MainWindow
 
     private async void Undo_Click(object sender, RoutedEventArgs e)
     {
-        if (_lastSnapshot == null) return;
-        var snap = SnapshotStore.LoadAll().FirstOrDefault(s => s.Id == _lastSnapshot.Id) ?? _lastSnapshot;
-        await RestoreAsync(snap);
+        if (_lastSnapshots.Count == 0) return;
+        var saved = SnapshotStore.LoadAll();
+        foreach (var last in _lastSnapshots)
+        {
+            var snap = saved.FirstOrDefault(s => s.Id == last.Id) ?? last;
+            if (snap.CanRestore) await RestoreAsync(snap);
+        }
         Banner.Visibility = Visibility.Collapsed;
     }
 
@@ -232,6 +243,47 @@ public partial class MainWindow
             : "Cleans junk on a schedule and when space runs low. Everything stays undoable.";
     }
 
+    // ---- Auto Clean: which drives it may clean --------------------------------------------
+
+    /// <summary>
+    /// One list shared by the Overview popup and the Settings card, so ticking a drive in
+    /// either place shows in both. Rebuilt when drives may have changed.
+    /// </summary>
+    private void RefreshAutoDrives()
+    {
+        _autoDrives = Drives.Usable()
+            .Select(d => new DriveToggleVm(d, _settings.AutoCleanAllows(d), AutoDriveChanged))
+            .ToList();
+        SetAutoDrives.ItemsSource = _autoDrives;
+        OverviewAutoDrives.ItemsSource = _autoDrives;
+        UpdateAutoDrivesText();
+    }
+
+    private void AutoDriveChanged(DriveToggleVm vm)
+    {
+        _settings.SetAutoCleanDrive(vm.Drive, vm.Allowed);
+        _settings.Save();
+        ActivityLog.Write($"Auto Clean {(vm.Allowed ? "may now clean" : "will no longer touch")} {vm.Label}.");
+        UpdateAutoDrivesText();
+    }
+
+    private void UpdateAutoDrivesText()
+    {
+        var on = _autoDrives.Where(d => d.Allowed).Select(d => d.Letter).ToList();
+        var text = on.Count == 0 ? "No drives chosen" : string.Join(", ", on);
+        AutoDrivesButton.Content = $"Drives: {text}  \u25BE";
+        SetAutoDrivesSummary.Text = on.Count == 0
+            ? "No drives are ticked, so Auto Clean won't clean anything."
+            : $"Auto Clean cleans {text}. Drives that aren't ticked are never touched.";
+    }
+
+    private void AutoDrivesButton_Click(object sender, RoutedEventArgs e)
+    {
+        RefreshAutoDrives(); // pick up a USB stick plugged in since the last look
+        AutoDrivesPopup.IsOpen = true;
+    }
+
+
     private void AutoToggle_Click(object sender, RoutedEventArgs e)
     {
         _settings.AutoCleanEnabled = !_settings.AutoCleanEnabled;
@@ -277,6 +329,7 @@ public partial class MainWindow
         SetRemovedKeep.Text = s.RemovedKeepDays.ToString();
         SetEmergency.Text = s.EmergencyFreeGb.ToString();
         DataFolderText.Text = "Data folder: " + AppPaths.DataDir;
+        RefreshAutoDrives();
     }
 
     private void SaveSettings_Click(object sender, RoutedEventArgs e)

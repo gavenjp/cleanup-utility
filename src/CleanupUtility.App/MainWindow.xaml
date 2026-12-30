@@ -6,7 +6,13 @@
         Icon="Assets/app.ico"
         Background="{DynamicResource Bg}" WindowStartupLocation="CenterScreen"
         FontFamily="Segoe UI" FontSize="13">
-  <Grid>
+  <!-- No Windows title bar: the app runs up to the top edge. The top 32 px still drags the window
+       (double-click maximizes), the edges still resize it, and the app draws its own caption buttons. -->
+  <WindowChrome.WindowChrome>
+    <WindowChrome CaptionHeight="32" ResizeBorderThickness="6" GlassFrameThickness="0,0,0,1"
+                  CornerRadius="0" UseAeroCaptionButtons="False"/>
+  </WindowChrome.WindowChrome>
+  <Grid x:Name="RootGrid">
     <Grid.ColumnDefinitions>
       <ColumnDefinition Width="210"/>
       <ColumnDefinition Width="*"/>
@@ -24,7 +30,8 @@
           <Image Source="Assets/logo.png" Width="24" Height="24" Margin="0,0,8,0" VerticalAlignment="Center"
                  RenderOptions.BitmapScalingMode="HighQuality"/>
           <TextBlock Grid.Column="1" Text="Reclaimer" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center"/>
-          <Button x:Name="ThemeToggle" Grid.Column="2" Style="{StaticResource IconButton}" Click="ThemeToggle_Click"/>
+          <Button x:Name="ThemeToggle" Grid.Column="2" Style="{StaticResource IconButton}" Click="ThemeToggle_Click"
+                  WindowChrome.IsHitTestVisibleInChrome="True"/>
         </Grid>
         <TextBlock x:Name="VersionText" Style="{StaticResource SubText}" Margin="22,0,0,18" FontSize="11"/>
         <RadioButton x:Name="NavOverview" Style="{StaticResource Nav}" Content="Overview" IsChecked="True" Checked="Nav_Checked"/>
@@ -49,7 +56,7 @@
       </StackPanel>
     </DockPanel>
 
-    <Grid Grid.Column="1" Margin="22,18,22,18">
+    <Grid Grid.Column="1" Margin="22,38,22,18">
       <Grid.RowDefinitions>
         <RowDefinition Height="Auto"/>
         <RowDefinition Height="Auto"/>
@@ -123,7 +130,22 @@
                   <TextBlock x:Name="AutoStateText" Text="Off" FontSize="22" FontWeight="SemiBold" Margin="0,4"/>
                   <TextBlock x:Name="AutoDetailText" Style="{StaticResource SubText}"
                              Text="Cleans junk on a schedule and when space runs low. Everything stays undoable."/>
-                  <Button x:Name="AutoToggleButton" Content="Turn on Auto Clean" Margin="0,10,0,0"
+                  <Button x:Name="AutoDrivesButton" Style="{StaticResource LinkButton}" Margin="-4,8,0,0"
+                          HorizontalAlignment="Left" Click="AutoDrivesButton_Click"
+                          ToolTip="Choose which drives Auto Clean may clean"/>
+                  <Popup x:Name="AutoDrivesPopup" PlacementTarget="{Binding ElementName=AutoDrivesButton}" Placement="Bottom"
+                         StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade">
+                    <Border Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Line}" BorderThickness="1"
+                            CornerRadius="8" Padding="14,12" Margin="0,4,0,0">
+                      <StackPanel Width="330">
+                        <TextBlock Text="Drives Auto Clean may clean" FontWeight="SemiBold"/>
+                        <ItemsControl x:Name="OverviewAutoDrives" ItemTemplate="{StaticResource AutoDriveItem}" Margin="0,8,0,0"/>
+                        <TextBlock Style="{StaticResource SubText}" FontSize="11" TextWrapping="Wrap" Margin="0,8,0,0"
+                                   Text="Saved right away. USB drives are remembered by the drive itself, so a different stick that gets the same letter is never cleaned."/>
+                      </StackPanel>
+                    </Border>
+                  </Popup>
+                  <Button x:Name="AutoToggleButton" Content="Turn on Auto Clean" Margin="0,8,0,0"
                           HorizontalAlignment="Left" Click="AutoToggle_Click"/>
                 </StackPanel>
               </Border>
@@ -239,11 +261,19 @@
               <DataGridTextColumn Header="Kind" Binding="{Binding Kind}" Width="120" IsReadOnly="True"/>
               <DataGridTextColumn Header="Modified" Binding="{Binding ModifiedText}" SortMemberPath="ModifiedUtc" Width="95" IsReadOnly="True"/>
               <DataGridTextColumn Header="Last used" Binding="{Binding LastUsedText}" SortMemberPath="LastUsedUtc" Width="110" IsReadOnly="True"/>
+              <DataGridTemplateColumn Width="34" CanUserSort="False">
+                <DataGridTemplateColumn.CellTemplate>
+                  <DataTemplate>
+                    <Button Style="{StaticResource RowFolderButton}" Click="FileOpenLocation_Click"/>
+                  </DataTemplate>
+                </DataGridTemplateColumn.CellTemplate>
+              </DataGridTemplateColumn>
               <DataGridTextColumn Header="Folder" Binding="{Binding Folder}" Width="3*" IsReadOnly="True"/>
             </DataGrid.Columns>
             <DataGrid.ContextMenu>
               <ContextMenu>
-                <MenuItem Header="Show in File Explorer" Click="FilesShow_Click"/>
+                <MenuItem Header="Open file location" Click="FilesShow_Click"/>
+                <MenuItem Header="Copy path" Click="FilesCopyPath_Click"/>
                 <MenuItem Header="Remove to vault (undoable)" Click="FilesRemove_Click"/>
               </ContextMenu>
             </DataGrid.ContextMenu>
@@ -295,6 +325,11 @@
               <DataGridTextColumn Header="About" Binding="{Binding Description}" Width="3*" IsReadOnly="True"/>
               <DataGridTextColumn Header="Note" Binding="{Binding Note}" Width="2*" IsReadOnly="True"/>
             </DataGrid.Columns>
+            <DataGrid.ContextMenu>
+              <ContextMenu>
+                <MenuItem Header="Open folder" Click="JunkOpenFolder_Click"/>
+              </ContextMenu>
+            </DataGrid.ContextMenu>
           </DataGrid>
         </DockPanel>
 
@@ -303,7 +338,7 @@
           <StackPanel DockPanel.Dock="Top" Margin="0,0,0,10">
             <TextBlock Text="Recommendations" Style="{StaticResource H1}"/>
             <TextBlock Style="{StaticResource SubText}"
-                       Text="Ranked by size, how long since you used it, what kind of file it is, where it lives and whether a copy exists elsewhere. Only ticked items are removed, and they go to the vault so you can undo. Double-click a row to show it in File Explorer."/>
+                       Text="Ranked by size, how long since you used it, what kind of file it is, where it lives and whether a copy exists elsewhere. Only ticked items are removed, and they go to the vault so you can undo. Use the folder button (or right-click) to open an item's location in File Explorer."/>
             <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
               <TextBlock Text="Type" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource Sub}"/>
               <ComboBox x:Name="RecCategoryBox" Width="190" SelectionChanged="RecFilter_Changed"/>
@@ -341,6 +376,14 @@
               <DataGridTextColumn Header="Type" Binding="{Binding Category}" Width="130" IsReadOnly="True"/>
               <DataGridTextColumn Header="Last used" Binding="{Binding LastUsedText}" SortMemberPath="LastUsedUtc" Width="110" IsReadOnly="True"/>
               <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="2*" IsReadOnly="True"/>
+              <DataGridTemplateColumn Width="34" CanUserSort="False">
+                <DataGridTemplateColumn.CellTemplate>
+                  <DataTemplate>
+                    <Button Style="{StaticResource RowFolderButton}" Click="RecOpenLocation_Click"/>
+                  </DataTemplate>
+                </DataGridTemplateColumn.CellTemplate>
+              </DataGridTemplateColumn>
+              <DataGridTextColumn Header="Folder" Binding="{Binding Folder}" Width="2*" IsReadOnly="True"/>
               <DataGridTextColumn Header="Why" Binding="{Binding Why}" Width="3*" IsReadOnly="True"/>
             </DataGrid.Columns>
             <DataGrid.RowStyle>
@@ -348,6 +391,12 @@
                 <Setter Property="ToolTip" Value="{Binding Path}"/>
               </Style>
             </DataGrid.RowStyle>
+            <DataGrid.ContextMenu>
+              <ContextMenu>
+                <MenuItem Header="Open file location" Click="RecShow_Click"/>
+                <MenuItem Header="Copy path" Click="RecCopyPath_Click"/>
+              </ContextMenu>
+            </DataGrid.ContextMenu>
           </DataGrid>
         </DockPanel>
 
@@ -419,6 +468,11 @@
                   <TextBox x:Name="SetAutoRecScore" Width="60" Padding="3"/>
                   <TextBlock Text="out of 100" VerticalAlignment="Center" Margin="8,0" Foreground="{DynamicResource Sub}"/>
                 </StackPanel>
+                <TextBlock Text="Drives Auto Clean may clean" FontWeight="SemiBold" Margin="0,14,0,2"/>
+                <TextBlock Style="{StaticResource SubText}" Margin="0,0,0,6"
+                           Text="Changes right away. Internal drives start ticked and USB drives don't. USB drives are remembered by the drive itself, so a different stick that gets the same letter is never cleaned. Items already in the vault are still emptied when their keep period ends."/>
+                <ItemsControl x:Name="SetAutoDrives" ItemTemplate="{StaticResource AutoDriveItem}"/>
+                <TextBlock x:Name="SetAutoDrivesSummary" Style="{StaticResource SubText}" Margin="0,4,0,0"/>
                 <TextBlock Text="Junk Auto Clean includes" FontWeight="SemiBold" Margin="0,14,0,6"/>
                 <ItemsControl x:Name="SetRules">
                   <ItemsControl.ItemTemplate>
@@ -486,7 +540,8 @@
     <!-- Welcome screen: shown at every launch; the first scan runs behind it. -->
     <Grid x:Name="Welcome" Grid.ColumnSpan="2" Background="{DynamicResource Bg}" Panel.ZIndex="10">
       <Button x:Name="WelcomeThemeToggle" Style="{StaticResource IconButton}" Click="ThemeToggle_Click"
-              HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,14,16,0"/>
+              HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,44,16,0"
+              WindowChrome.IsHitTestVisibleInChrome="True"/>
       <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="760">
         <Image Source="Assets/logo.png" Width="96" Height="96" HorizontalAlignment="Center" Margin="0,0,0,16"
                RenderOptions.BitmapScalingMode="HighQuality"/>
@@ -519,5 +574,16 @@
                    Text="Getting your drives ready in the background…"/>
       </StackPanel>
     </Grid>
+
+    <!-- Caption buttons, above everything (including the welcome screen) -->
+    <StackPanel Grid.ColumnSpan="2" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top"
+                Panel.ZIndex="20">
+      <Button x:Name="MinButton" Style="{StaticResource CaptionButton}" Content="&#xE921;" Click="Minimize_Click"
+              ToolTip="Minimize" AutomationProperties.Name="Minimize"/>
+      <Button x:Name="MaxButton" Style="{StaticResource CaptionButton}" Content="&#xE922;" Click="MaxRestore_Click"
+              ToolTip="Maximize" AutomationProperties.Name="Maximize"/>
+      <Button x:Name="CloseButton" Style="{StaticResource CloseCaptionButton}" Content="&#xE8BB;" Click="Close_Click"
+              ToolTip="Close" AutomationProperties.Name="Close"/>
+    </StackPanel>
   </Grid>
 </Window>

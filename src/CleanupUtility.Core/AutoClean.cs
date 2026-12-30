@@ -33,13 +33,16 @@ public static class AutoClean
     {
         SetPriorityClass(GetCurrentProcess(), ProcessModeBackgroundBegin);
         var result = new AutoCleanResult();
-        var sysRoot = Path.GetPathRoot(Environment.SystemDirectory) ?? @"C:\";
+        var drives = s.AutoCleanRoots();
+        ActivityLog.Write($"Auto Clean started on {(drives.Count == 0 ? "no drives" : string.Join(", ", drives.Select(d => d.TrimEnd('\\'))))}.");
 
+        // Already-cleaned items finishing their keep period are emptied on every drive, so an
+        // unticked drive's vault never sits there forever.
         status?.Invoke("Removing vault items past their keep period");
         result.Purged += SnapshotStore.PurgeExpired();
 
         var rules = JunkCatalog.Rules.Where(r => !s.AutoSkipRules.Contains(r.Id)).ToList();
-        var junk = Cleaner.CleanJunk(rules, s.JunkKeepDays, SnapshotKind.AutoClean, status, ct);
+        var junk = Cleaner.CleanJunk(rules, s.JunkKeepDays, SnapshotKind.AutoClean, status, ct, drives);
         if (junk.Snapshot.Items.Count > 0) result.Snapshots.Add(junk.Snapshot);
         result.FreedNow += junk.FreedNow;
         result.HeldInVault += junk.HeldInVault;
@@ -49,10 +52,10 @@ public static class AutoClean
             var loc = new KnownLocations();
             var usage = UsageSignals.Load();
             var targets = new List<RemovalTarget>();
-            foreach (var drive in DriveInfo.GetDrives().Where(d => d.IsReady && d.DriveType == DriveType.Fixed))
+            foreach (var root in drives)
             {
-                status?.Invoke($"Scanning {drive.Name} for old leftovers");
-                var scan = new DiskScanner().Scan(drive.RootDirectory.FullName, 1 << 20, null, ct);
+                status?.Invoke($"Scanning {root} for old leftovers");
+                var scan = new DiskScanner().Scan(root, 1 << 20, null, ct);
                 var recs = new Recommender(loc, usage).Build(scan, status, ct);
                 targets.AddRange(recs
                     .Where(r => r.Risk == Risk.Low && r.Score >= s.AutoRecommendationMinScore && HandsFreeCategories.Contains(r.Category))
@@ -73,8 +76,15 @@ public static class AutoClean
         if (s.EmergencyFreeGb > 0)
         {
             long want = (long)s.EmergencyFreeGb << 30;
-            if (new DriveInfo(sysRoot).AvailableFreeSpace < want)
-                result.Purged += SnapshotStore.PurgeForSpace(sysRoot, want);
+            foreach (var root in drives)
+            {
+                try
+                {
+                    if (new DriveInfo(root).AvailableFreeSpace < want)
+                        result.Purged += SnapshotStore.PurgeForSpace(root, want);
+                }
+                catch (IOException) { } // unplugged mid-run
+            }
         }
 
         result.Summary = $"Freed {Fmt.Size(result.FreedNow + result.Purged)}" +
@@ -88,15 +98,18 @@ public static class AutoClean
 
     /// <summary>
     /// Should a wake-up (scheduled time or logon) clean now? Yes when the schedule interval has
-    /// passed since the last run, or at any time when the system drive is low on space.
+    /// passed since the last run, or at any time when an internal drive Auto Clean may clean is
+    /// low on space. (Small USB sticks are often nearly full; that alone shouldn't wake it.)
     /// </summary>
     public static bool IsDue(Settings s)
     {
+        if (s.AutoCleanRoots().Count == 0) return false;
         var interval = s.Schedule == AutoSchedule.Daily ? TimeSpan.FromHours(20) : TimeSpan.FromDays(6.5);
         if (s.LastAutoCleanUtc is not { } last || DateTime.UtcNow - last >= interval) return true;
         if (s.LowSpaceGb <= 0) return false;
-        var sysRoot = Path.GetPathRoot(Environment.SystemDirectory) ?? @"C:\";
-        return new DriveInfo(sysRoot).AvailableFreeSpace < ((long)s.LowSpaceGb << 30);
+        long low = (long)s.LowSpaceGb << 30;
+        return Drives.Usable().Where(d => d.DriveType == DriveType.Fixed && s.AutoCleanAllows(d))
+            .Any(d => { try { return d.AvailableFreeSpace < low; } catch (IOException) { return false; } });
     }
 }
 

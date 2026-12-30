@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.IO;
 using System.Runtime.CompilerServices;
 using CleanupUtility.Core;
 
@@ -132,6 +133,7 @@ public sealed class RecVm : SelectableRow
     public string Category => Rec.Category;
     public string Path => Rec.Path;
     public string Name => System.IO.Path.GetFileName(Rec.Path);
+    public string Folder => System.IO.Path.GetDirectoryName(Rec.Path) ?? "";
     public string LastUsedText => Fmt.Ago(Rec.LastUsedUtc);
     public DateTime LastUsedUtc => Rec.LastUsedUtc;
     public string Why => string.Join(" · ", Rec.Reasons);
@@ -218,6 +220,37 @@ public sealed class RuleToggleVm : Notify
     public string Name => Rule.Name;
     public string Note => Rule.Kind == JunkKind.RecycleBin ? "Emptying is permanent, so it is off by default" : Rule.Description;
     public bool Included { get => _included; set { _included = value; Raise(); } }
+}
+
+/// <summary>A drive Auto Clean may or may not clean. Ticking it saves right away.</summary>
+public sealed class DriveToggleVm : Notify
+{
+    private bool _allowed;
+    private readonly Action<DriveToggleVm> _changed;
+
+    public DriveToggleVm(DriveInfo drive, bool allowed, Action<DriveToggleVm> changed)
+    {
+        Drive = drive;
+        _allowed = allowed;
+        _changed = changed;
+        Label = Drives.Describe(drive);
+    }
+
+    public DriveInfo Drive { get; }
+    public string Label { get; }
+    public string Letter => Drive.Name.TrimEnd('\\');
+
+    public bool Allowed
+    {
+        get => _allowed;
+        set
+        {
+            if (_allowed == value) return;
+            _allowed = value;
+            Raise();
+            _changed(this);
+        }
+    }
 }
 
 /// <summary>An entry in the drive picker: one drive, or "All drives".</summary>

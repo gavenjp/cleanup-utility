@@ -12,14 +12,15 @@ Take your disk space back. Reclaimer is a small, portable Windows disk cleaner: 
 - **Every drive:** internal drives and plugged-in USB sticks or SD cards, one at a time or **All drives** together, which are scanned in parallel. Network drives are left out because they can be shared with other people. Windows installation USBs are detected, and their installer files are protected.
 - **Space Explorer:** every folder, sorted by size, with a squarified **treemap**. Colors show file kind; double-click to zoom; right-click to open or remove. Skips junctions so nothing is counted twice. Counts OneDrive online-only files as 0 bytes, since they use no disk space.
 - **Largest Files:** the biggest files on the drive, searchable, with last-used dates.
+- **Open file location:** the folder button on each row of Largest Files and Recommendations (or right-click) opens File Explorer with the item selected, so you can look for yourself. Right-click also offers **Copy path**, and Junk rows can open their cache folder.
 - **File Types:** every file grouped by extension, with size, share and count.
 - **Export CSV** of every folder and large file.
 
 ### Clean junk, hands-free
 - **Junk rules** cover temp folders, browser caches (Chrome, Edge, Brave, Firefox), app caches (VS Code, Discord, Slack, Teams), iPhone and iPad update files left by iTunes, Google updater downloads, Mac leftovers on USB drives, GPU shader caches, crash dumps, Windows Update downloads, Delivery Optimization, developer package caches and the Recycle Bin. Files changed recently are always left alone, and files in use are skipped.
-- **Clean junk now** is one click on the Overview.
+- **Clean junk now** is one click on the Overview. It covers the drive you scanned (or all drives), and so does the Junk page.
 - **Auto Clean** runs through Windows Task Scheduler. It runs daily or weekly, plus 10 minutes after you sign in whenever free space is low. It runs at background priority and never on battery, and missed runs catch up when the PC is back on. A notification shows what was freed, with a link to undo. Optionally, it also moves high-scoring, low-risk recommendations to the vault.
-
+- **You choose the drives** Auto Clean may clean, on the Overview card or in Settings. Internal drives start ticked and USB drives don't. Drives are remembered by their volume ID, not their letter, so a different USB stick that gets the same letter is never cleaned.
 ### Recommendations, with your approval
 Larger files and folders are scored 0–100 from:
 - size
@@ -40,7 +41,8 @@ Larger files and folders are scored 0–100 from:
 
 ### Looks
 - A welcome screen at every launch; the first scan runs behind it.
-- Light and dark themes, switched with the sun/moon button beside the app name (always visible). **Settings** also offers **Match Windows**, which follows your Windows setting live. The title bar, dropdowns and text boxes follow the theme.
+- Light and dark themes, switched with the sun/moon button beside the app name (always visible). **Settings** also offers **Match Windows**, which follows your Windows setting live. Dropdowns, text boxes and scroll bars follow the theme.
+- No Windows title bar: the app runs edge to edge with its own minimize, maximize and close buttons. Drag the window by its top strip (double-click it to maximize) and resize it from any edge as usual.
 - Slim scroll bars that stay faint until you point at a list, and widen when you grab them.
 
 ## Build

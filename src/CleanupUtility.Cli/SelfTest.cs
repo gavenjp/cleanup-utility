@@ -116,6 +116,46 @@ internal static class SelfTest
         var j0 = Cleaner.CleanJunk(new[] { rule with { MinAgeHours = 0 } }, 0, SnapshotKind.Junk, null, CancellationToken.None);
         Check(!File.Exists(newJunk) && j0.HeldInVault == 0, "keep 0 days deletes outright");
 
+        Console.WriteLine("Auto Clean drive limits:");
+        var thisDrive = Path.GetPathRoot(Path.GetFullPath(root))!;
+        var limitDir = Directory.CreateDirectory(Path.Combine(root, "limit")).FullName;
+        var limitFile = Path.Combine(limitDir, "old.tmp");
+        File.WriteAllText(limitFile, new string('l', 50_000));
+        File.SetLastWriteTimeUtc(limitFile, DateTime.UtcNow.AddDays(-5));
+        var limitRule = new JunkRule("test-limit", "Test limit", "Test", "", new[] { limitDir });
+        Check(JunkScanner.Evaluate(new[] { limitRule }, CancellationToken.None, new[] { @"Z:\" }).Count == 0,
+              "Junk page shows nothing for a drive that wasn't scanned");
+        Check(JunkScanner.Evaluate(new[] { limitRule }, CancellationToken.None, new[] { thisDrive }).Single().Files == 1,
+              "Junk page counts junk on the scanned drive");
+        var other = Cleaner.CleanJunk(new[] { limitRule }, 2, SnapshotKind.AutoClean, null, CancellationToken.None, new[] { @"Z:\" });
+        Check(File.Exists(limitFile) && other.Done == 0, "junk on a drive that isn't ticked is left alone");
+        var same = Cleaner.CleanJunk(new[] { limitRule }, 2, SnapshotKind.AutoClean, null, CancellationToken.None, new[] { thisDrive });
+        Check(!File.Exists(limitFile) && same.Done == 1, "junk on a ticked drive is cleaned");
+        var none = Cleaner.CleanJunk(new[] { limitRule }, 2, SnapshotKind.AutoClean, null, CancellationToken.None, Array.Empty<string>());
+        Check(none.Done == 0, "no drives ticked cleans nothing");
+
+        var sysDrive = Drives.Usable().First(d => string.Equals(d.Name, Path.GetPathRoot(Environment.SystemDirectory), StringComparison.OrdinalIgnoreCase));
+        var fresh = new Settings();
+        Check(fresh.AutoCleanAllows(sysDrive), "internal drives are ticked by default");
+        var usb = Drives.Usable().FirstOrDefault(d => d.DriveType == DriveType.Removable);
+        if (usb != null) Check(!fresh.AutoCleanAllows(usb), $"USB drive {usb.Name} is not ticked by default");
+        Check(Drives.VolumeId(sysDrive) == Drives.VolumeId(Path.Combine(sysDrive.Name, "Windows")), "drive ID is the same for any path on the drive");
+        if (usb != null) Check(Drives.VolumeId(usb) != Drives.VolumeId(sysDrive), "each drive has its own ID");
+        fresh.SetAutoCleanDrive(sysDrive, false);
+        Check(!fresh.AutoCleanAllows(sysDrive) && !fresh.AutoCleanRoots().Contains(sysDrive.Name, StringComparer.OrdinalIgnoreCase),
+              "unticking a drive removes it");
+        fresh.SetAutoCleanDrive(sysDrive, true);
+        Check(fresh.AutoCleanAllows(sysDrive) && fresh.AutoCleanDrives!.Count(x => x == Drives.VolumeId(sysDrive)) == 1,
+              "ticking it again adds it once");
+        if (usb != null)
+        {
+            fresh.SetAutoCleanDrive(usb, true);
+            Check(fresh.AutoCleanAllows(usb), "a USB drive can be ticked");
+        }
+        var roundTrip = System.Text.Json.JsonSerializer.Deserialize<Settings>(System.Text.Json.JsonSerializer.Serialize(fresh))!;
+        Check(roundTrip.AutoCleanAllows(sysDrive) == fresh.AutoCleanAllows(sysDrive), "drive choices survive saving");
+        Check(!AutoClean.IsDue(new Settings { AutoCleanDrives = new() }), "Auto Clean never wakes with no drives ticked");
+
         Console.WriteLine("Rename migration (Cleanup Utility -> Reclaimer):");
         var legacy = Path.Combine(root, "local", "CleanupUtility");
         var renamed = Path.Combine(root, "local", "Reclaimer");

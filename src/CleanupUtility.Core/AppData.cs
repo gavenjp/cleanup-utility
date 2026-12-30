@@ -122,6 +122,30 @@ public sealed class Settings
     public bool AutoRemoveRecommendations { get; set; }
     public int AutoRecommendationMinScore { get; set; } = 80;
 
+    /// <summary>
+    /// Drives Auto Clean may clean, by <see cref="Drives.VolumeId(DriveInfo)"/>. Empty until you choose:
+    /// then every internal drive is included and USB / removable drives are not. Once chosen,
+    /// a drive not in the list (including one plugged in later) is never touched.
+    /// </summary>
+    public List<string>? AutoCleanDrives { get; set; }
+
+    public bool AutoCleanAllows(DriveInfo d) => AutoCleanDrives is { } chosen
+        ? chosen.Contains(Drives.VolumeId(d), StringComparer.OrdinalIgnoreCase)
+        : d.DriveType == DriveType.Fixed;
+
+    /// <summary>Roots (e.g. C:\) of the plugged-in drives Auto Clean may clean right now.</summary>
+    public List<string> AutoCleanRoots() =>
+        Drives.Usable().Where(AutoCleanAllows).Select(d => d.RootDirectory.FullName).ToList();
+
+    public void SetAutoCleanDrive(DriveInfo d, bool allowed)
+    {
+        // The first change turns the default into an explicit list of what is allowed now.
+        AutoCleanDrives ??= Drives.Usable().Where(AutoCleanAllows).Select(Drives.VolumeId).ToList();
+        var id = Drives.VolumeId(d);
+        AutoCleanDrives.RemoveAll(x => string.Equals(x, id, StringComparison.OrdinalIgnoreCase));
+        if (allowed) AutoCleanDrives.Add(id);
+    }
+
     // Vault
     /// <summary>Days cleaned junk stays restorable. 0 deletes junk right away.</summary>
     public int JunkKeepDays { get; set; } = 2;

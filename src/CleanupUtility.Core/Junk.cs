@@ -120,7 +120,11 @@ public static class JunkCatalog
 
 public readonly record struct JunkFile(string Path, long Length, DateTime WrittenUtc);
 
-public sealed record ResolvedRule(JunkRule Rule, List<string> Roots, bool NeedsElevation);
+public sealed record ResolvedRule(JunkRule Rule, List<string> Roots, bool NeedsElevation)
+{
+    /// <summary>Folders that exist but need administrator rights to read.</summary>
+    public List<string> DeniedRoots { get; init; } = new();
+}
 
 public static class JunkScanner
 {
@@ -135,15 +139,15 @@ public static class JunkScanner
         foreach (var rule in rules)
         {
             var roots = new List<string>();
-            bool denied = false;
+            var denied = new List<string>();
             foreach (var root in rule.Patterns.SelectMany(PathPattern.Expand)
                          .Select(KnownLocations.Norm).Distinct(StringComparer.OrdinalIgnoreCase))
             {
                 if (seen.Any(s => KnownLocations.IsUnder(root, s))) continue;
                 seen.Add(root);
-                if (CanList(root)) roots.Add(root); else denied = true;
+                if (CanList(root)) roots.Add(root); else denied.Add(root);
             }
-            list.Add(new ResolvedRule(rule, roots, denied));
+            list.Add(new ResolvedRule(rule, roots, denied.Count > 0) { DeniedRoots = denied });
         }
         return list;
     }
@@ -165,7 +169,10 @@ public static class JunkScanner
         };
     }
 
-    public static List<JunkFinding> Evaluate(IEnumerable<JunkRule> rules, CancellationToken ct)
+    /// <param name="onlyDrives">Drive roots (e.g. C:\) to look at, matching the drive you scanned.
+    /// Null looks wherever the rules point.</param>
+    public static List<JunkFinding> Evaluate(IEnumerable<JunkRule> rules, CancellationToken ct,
+        IReadOnlyCollection<string>? onlyDrives = null)
     {
         var list = new List<JunkFinding>();
         var now = DateTime.UtcNow;
@@ -173,19 +180,28 @@ public static class JunkScanner
         foreach (var r in Resolve(rules))
         {
             ct.ThrowIfCancellationRequested();
-            var finding = new JunkFinding { Rule = r.Rule, NeedsElevation = r.NeedsElevation };
+            var finding = new JunkFinding
+            {
+                Rule = r.Rule,
+                NeedsElevation = r.DeniedRoots.Any(d => OnDrives(d, onlyDrives)),
+            };
 
             if (r.Rule.Kind == JunkKind.RecycleBin)
             {
-                var (bytes, items) = RecycleBin.Query();
-                finding.Bytes = bytes;
-                finding.Files = items;
+                // Each drive has its own bin.
+                IEnumerable<string?> bins = onlyDrives ?? (IEnumerable<string?>)new string?[] { null };
+                foreach (var bin in bins)
+                {
+                    var (bytes, items) = RecycleBin.Query(bin);
+                    finding.Bytes += bytes;
+                    finding.Files += items;
+                }
                 list.Add(finding);
                 continue;
             }
 
             var cutoff = JunkRule.Cutoff(r.Rule, now);
-            foreach (var root in r.Roots)
+            foreach (var root in r.Roots.Where(x => OnDrives(x, onlyDrives)))
             {
                 finding.Roots.Add(root);
                 foreach (var f in ListFiles(root, r.Rule.FileGlob, withPaths: false))
@@ -200,6 +216,10 @@ public static class JunkScanner
 
         return list;
     }
+
+    /// <summary>Is <paramref name="path"/> on one of these drives? Null means any drive.</summary>
+    public static bool OnDrives(string path, IReadOnlyCollection<string>? drives) =>
+        drives == null || drives.Any(d => string.Equals(Path.GetPathRoot(path), d, StringComparison.OrdinalIgnoreCase));
 
     private static bool CanList(string dir)
     {
@@ -264,13 +284,17 @@ public static class RecycleBin
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
     private static extern int SHEmptyRecycleBin(IntPtr hwnd, string? rootPath, uint flags);
 
-    /// <summary>Empties every Recycle Bin with no prompt, progress window or sound. Cannot be undone.</summary>
-    public static bool Empty() => SHEmptyRecycleBin(IntPtr.Zero, null, 0x1 | 0x2 | 0x4) is 0 or unchecked((int)0x8000FFFF);
+    /// <summary>
+    /// Empties the Recycle Bin with no prompt, progress window or sound. Cannot be undone.
+    /// With a drive root (e.g. C:\) only that drive's bin is emptied; with null, every drive's.
+    /// </summary>
+    public static bool Empty(string? driveRoot = null) =>
+        SHEmptyRecycleBin(IntPtr.Zero, driveRoot, 0x1 | 0x2 | 0x4) is 0 or unchecked((int)0x8000FFFF);
 
-    /// <summary>Total bytes and item count across every drive's Recycle Bin.</summary>
-    public static (long Bytes, long Items) Query()
+    /// <summary>Bytes and item count in one drive's Recycle Bin, or across every drive's with null.</summary>
+    public static (long Bytes, long Items) Query(string? driveRoot = null)
     {
         var info = new SHQUERYRBINFO { cbSize = Marshal.SizeOf<SHQUERYRBINFO>() };
-        return SHQueryRecycleBin(null, ref info) == 0 ? (info.i64Size, info.i64NumItems) : (0, 0);
+        return SHQueryRecycleBin(driveRoot, ref info) == 0 ? (info.i64Size, info.i64NumItems) : (0, 0);
     }
 }

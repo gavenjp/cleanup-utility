@@ -19,6 +19,8 @@ public partial class MainWindow : Window
 
     private CancellationTokenSource? _cts;
     private ScanResult? _scan;
+    /// <summary>Drives of the last scan: the Junk page and "Clean junk now" only cover these.</summary>
+    private IReadOnlyList<string>? _junkDrives;
     private UsageSignals _usage = UsageSignals.Load();
     private KnownLocations _loc = new();
     private Settings _settings = Settings.Load();
@@ -39,7 +41,9 @@ public partial class MainWindow : Window
         DriveBox.DropDownOpened += (_, _) => RefreshDrives();
         ShowDrive();
 
-        SourceInitialized += (_, _) => ThemeManager.ApplyTitleBar(this);
+        SourceInitialized += (_, _) => { ThemeManager.ApplyTitleBar(this); UpdateCaption(); };
+        StateChanged += (_, _) => UpdateCaption();
+        DpiChanged += (_, _) => UpdateCaption();
         ThemeManager.Changed += () => { Map.Show(Map.Root); UpdateThemeToggle(); };
         UpdateThemeToggle();
 
@@ -55,7 +59,7 @@ public partial class MainWindow : Window
         Map.ZoomRequested += node => ShowInMap(node);
         _searchTimer.Tick += (_, _) => { _searchTimer.Stop(); ApplyFileSearch(); };
 
-        JunkSubText.Text = "Caches and temp files across the whole PC that apps and Windows recreate on their own. " +
+        JunkSubText.Text = "Caches and temp files that apps and Windows recreate on their own. " +
                            "Files changed recently are always left alone.";
         LoadSettingsIntoForm();
         RefreshAutoCard();
@@ -108,6 +112,52 @@ public partial class MainWindow : Window
         _settings.Save();
         ThemeManager.Apply(_settings.Theme);
         SetTheme.SelectedIndex = (int)_settings.Theme;
+    }
+
+    // ---- Caption buttons (the Windows title bar is hidden; see WindowChrome in MainWindow.xaml) ----
+
+    private void Minimize_Click(object sender, RoutedEventArgs e) => SystemCommands.MinimizeWindow(this);
+
+    private void MaxRestore_Click(object sender, RoutedEventArgs e)
+    {
+        if (WindowState == WindowState.Maximized) SystemCommands.RestoreWindow(this);
+        else SystemCommands.MaximizeWindow(this);
+    }
+
+    private void Close_Click(object sender, RoutedEventArgs e) => SystemCommands.CloseWindow(this);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern int GetSystemMetricsForDpi(int index, uint dpi);
+
+    private void UpdateCaption()
+    {
+        bool max = WindowState == WindowState.Maximized;
+        // Segoe Fluent Icons: E922 maximize, E923 restore.
+        MaxButton.Content = max ? "\uE923" : "\uE922";
+        var tip = max ? "Restore" : "Maximize";
+        MaxButton.ToolTip = tip;
+        System.Windows.Automation.AutomationProperties.SetName(MaxButton, tip);
+
+        // A maximized window without a title bar hangs past the screen edge by its resize frame;
+        // pad by exactly that much so the caption buttons and sidebar stay fully on screen.
+        Thickness pad = default;
+        if (max)
+        {
+            double scale = System.Windows.Media.VisualTreeHelper.GetDpi(this).DpiScaleX;
+            double px;
+            try
+            {
+                uint dpi = (uint)Math.Round(96 * scale);
+                px = GetSystemMetricsForDpi(32 /* SM_CXSIZEFRAME */, dpi) + GetSystemMetricsForDpi(92 /* SM_CXPADDEDBORDER */, dpi);
+                px /= scale;
+            }
+            catch (EntryPointNotFoundException)
+            {
+                px = SystemParameters.WindowResizeBorderThickness.Left + 4;
+            }
+            pad = new Thickness(px);
+        }
+        RootGrid.Margin = pad;
     }
 
     private void UpdateThemeToggle()
@@ -185,12 +235,15 @@ public partial class MainWindow : Window
                 var l = new KnownLocations(); // fresh, so newly plugged-in USB drives are known
                 var s = DiskScanner.ScanMany(drive.Roots, 1 << 20, progress, ct);
                 progress.Phase = "Checking caches and temp files";
-                var j = JunkScanner.Evaluate(JunkCatalog.Rules, ct);
+                var j = JunkScanner.Evaluate(JunkCatalog.Rules, ct, drive.Roots);
                 var r = new Recommender(l, usage).Build(s, status => progress.Phase = status, ct);
                 return (s, j, r, Tips.Find(s, l), l);
             }, ct);
 
             _loc = loc;
+            _junkDrives = drive.Roots;
+            JunkSubText.Text = $"Caches and temp files on {(drive.IsAll ? "all drives" : drive.Roots[0].TrimEnd('\\'))} that apps and Windows recreate on their own. " +
+                               "Files changed recently are always left alone. Pick another drive and scan to see its junk.";
             ShowResults(scan, junk, recs, tips);
             StatusText.Text = $"Scanned {(drive.IsAll ? "all drives" : drive.Roots[0])} in {scan.Elapsed.TotalSeconds:0.0} s.";
             WelcomeStatus.Text = $"Ready. {scan.Root.Files:N0} files checked on {(drive.IsAll ? $"{drive.Roots.Count} drives" : drive.Roots[0])}.";
@@ -401,6 +454,7 @@ public partial class MainWindow : Window
 
     private void FilesGrid_DoubleClick(object sender, MouseButtonEventArgs e)
     {
+        if (e.OriginalSource is DependencyObject d && FindParent<System.Windows.Controls.Primitives.ButtonBase>(d) != null) return;
         if (FilesGrid.SelectedItem is FileVm f) Reveal(f.Path, select: true);
     }
 
@@ -449,18 +503,97 @@ public partial class MainWindow : Window
 
     private void RecGrid_DoubleClick(object sender, MouseButtonEventArgs e)
     {
+        // Double-clicking the tick box or the folder button already does its own thing.
+        if (e.OriginalSource is DependencyObject d && FindParent<System.Windows.Controls.Primitives.ButtonBase>(d) != null) return;
         if (RecGrid.SelectedItem is RecVm r) Reveal(r.Path, select: true);
+    }
+
+    private void RecOpenLocation_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is RecVm r) Reveal(r.Path, select: true);
+    }
+
+    private void RecShow_Click(object sender, RoutedEventArgs e)
+    {
+        if (RecGrid.SelectedItem is RecVm r) Reveal(r.Path, select: true);
+    }
+
+    private void RecCopyPath_Click(object sender, RoutedEventArgs e)
+    {
+        var paths = RecGrid.SelectedItems.OfType<RecVm>().Select(r => r.Path).ToList();
+        CopyPaths(paths);
+    }
+
+    private void FileOpenLocation_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is FileVm f) Reveal(f.Path, select: true);
+    }
+
+    private void FilesCopyPath_Click(object sender, RoutedEventArgs e) =>
+        CopyPaths(FilesGrid.SelectedItems.OfType<FileVm>().Select(f => f.Path).ToList());
+
+    private void JunkOpenFolder_Click(object sender, RoutedEventArgs e)
+    {
+        if (JunkGrid.SelectedItem is not JunkVm j) return;
+        var root = j.Finding.Roots.FirstOrDefault();
+        if (root == null)
+        {
+            StatusText.Text = j.Finding.Rule.Kind == JunkKind.RecycleBin
+                ? "The Recycle Bin is on your desktop." : $"Nothing to open: \"{j.Name}\" wasn't found on this PC.";
+            return;
+        }
+        Reveal(root, select: false);
+        if (j.Finding.Roots.Count > 1) StatusText.Text = $"Opened the first of {j.Finding.Roots.Count} folders for \"{j.Name}\".";
     }
 
     // ---- Shared --------------------------------------------------------------------
 
-    private static void Reveal(string path, bool select)
+    private void CopyPaths(IReadOnlyList<string> paths)
+    {
+        if (paths.Count == 0) return;
+        try
+        {
+            Clipboard.SetText(string.Join(Environment.NewLine, paths));
+            StatusText.Text = paths.Count == 1 ? "Path copied." : $"{paths.Count} paths copied.";
+        }
+        catch (System.Runtime.InteropServices.COMException)
+        {
+            StatusText.Text = "Couldn't copy: another app is using the clipboard. Try again.";
+        }
+    }
+
+    private static T? FindParent<T>(DependencyObject d) where T : DependencyObject
+    {
+        // Text runs are not visuals; walk them through the logical tree instead.
+        for (var x = d; x != null;
+             x = x is System.Windows.Media.Visual or System.Windows.Media.Media3D.Visual3D
+                 ? System.Windows.Media.VisualTreeHelper.GetParent(x)
+                 : LogicalTreeHelper.GetParent(x))
+            if (x is T t) return t;
+        return null;
+    }
+
+    /// <summary>
+    /// Opens File Explorer at a file (selected) or folder. If it is gone (moved to the vault,
+    /// deleted elsewhere), opens the nearest folder that still exists instead of letting
+    /// Explorer silently fall back to Documents.
+    /// </summary>
+    private void Reveal(string path, bool select)
     {
         try
         {
             // "This PC" (the all-drives view) has no real path.
-            var args = path == DiskScanner.AllDrivesName ? "shell:MyComputerFolder"
-                : select ? $"/select,\"{path}\"" : $"\"{path}\"";
+            string args;
+            if (path == DiskScanner.AllDrivesName) args = "shell:MyComputerFolder";
+            else if (File.Exists(path) || Directory.Exists(path)) args = select ? $"/select,\"{path}\"" : $"\"{path}\"";
+            else
+            {
+                var dir = Path.GetDirectoryName(path);
+                while (dir != null && !Directory.Exists(dir)) dir = Path.GetDirectoryName(dir);
+                if (dir == null) { StatusText.Text = $"{path} is no longer there."; return; }
+                args = $"\"{dir}\"";
+                StatusText.Text = $"{Path.GetFileName(path)} is no longer there; opened {dir}.";
+            }
             Process.Start(new ProcessStartInfo("explorer.exe", args) { UseShellExecute = true });
         }
         catch (Exception ex) when (ex is Win32Exception or FileNotFoundException)
