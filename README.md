@@ -52,7 +52,7 @@ dotnet build -c Release
 dotnet publish src/CleanupUtility.App -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:DebugType=none -o publish
 ```
 
-`Reclaimer.exe` is a single portable file (about 400 KB). It needs the .NET 8 Desktop Runtime; Windows offers to install it on first run if it is missing.
+`Reclaimer.exe` is a single portable file (about 600 KB). It needs the .NET 8 Desktop Runtime; Windows offers to install it on first run if it is missing.
 
 ### Checks
 
